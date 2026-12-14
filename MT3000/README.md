@@ -21,6 +21,17 @@ Undo (puts GL's Dynamic DNS back):
 sh /etc/cloudflare-ddns/cloudflare-ddns.sh uninstall
 ```
 
+## Copy settings from another AdGuard Home
+Adds a box to Applications > AdGuard Home: type your other AdGuard Home's address and login, then "Save and sync", with an optional hourly repeat. It copies DNS servers and names, shortcuts (DNS rewrites) and, only if you turn it on, custom blocking rules. Blocklists on this router are left alone. Each change is checked first and undone if DNS stops working. AdGuard restarts only when something changed.
+
+```sh
+wget -qO /tmp/as.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/adguard-sync.sh && sh /tmp/as.sh
+```
+Undo (removes the box and puts AdGuard's earlier settings back):
+```sh
+sh /etc/adguard-sync/adguard-sync.sh uninstall
+```
+
 ## Update Tailscale to the latest
 Replaces the firmware's Tailscale with the latest stable release, checks the download, and goes back if it does not come online. Also adds a Version row to the Tailscale page, with an Update button when a newer release is out.
 
