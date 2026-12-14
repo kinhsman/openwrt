@@ -96,7 +96,7 @@ Removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control
 
 ---
 ## GL-MT3000: update Tailscale to the latest
-Replaces the firmware's Tailscale with the latest stable release, checks the download, and goes back if it does not come online. Also adds a Version row with an Update button to the Tailscale page of the admin panel. Redone after firmware upgrades when "Keep settings" is on.
+Replaces the firmware's Tailscale with the latest stable release, checks the download, and goes back if it does not come online. Also adds a Version row to the Tailscale page of the admin panel, with an Update button when a newer release is out. Redone after firmware upgrades when "Keep settings" is on.
    ```sh
    wget -qO /tmp/ut.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/update-tailscale.sh && sh /tmp/ut.sh
    ```

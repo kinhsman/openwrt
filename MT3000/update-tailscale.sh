@@ -152,7 +152,7 @@ swap([==[created(){this.getConfig()},]==], [==[created(){this.getConfig(),this.t
 
 -- a "Version" row under the Enable switch
 swap([==[expression:"config.enabled"}})],1)]),t.oldConfig.enabled&&t.config.enabled?[]==],
-     [==[expression:"config.enabled"}})],1)]),e("li",{staticClass:"ts-version"},[e("div",[t._v("Version")]),e("div",{staticStyle:{flex:"1","max-width":"none",display:"flex","align-items":"center","justify-content":"flex-end","flex-wrap":"wrap",gap:"12px"}},[e("span",[t._v(t._s(t.tsText))]),e("gl-button",{staticStyle:{margin:"0"},attrs:{type:"primary",size:"small",disabled:t.tsBusy||!t.tsNew},on:{click:t.tsUpdate}},[t._v(t._s(t.tsBusy?"Updating...":"Update"))])],1)]),t.oldConfig.enabled&&t.config.enabled?[]==])
+     [==[expression:"config.enabled"}})],1)]),e("li",{staticClass:"ts-version"},[e("div",[t._v("Version")]),e("div",{staticStyle:{flex:"1","max-width":"none",display:"flex","align-items":"center","justify-content":"flex-end","flex-wrap":"wrap",gap:"12px"}},[e("span",[t._v(t._s(t.tsText))]),t.tsNew||t.tsBusy?e("gl-button",{staticStyle:{margin:"0"},attrs:{type:"primary",size:"small",disabled:t.tsBusy},on:{click:t.tsUpdate}},[t._v(t._s(t.tsBusy?"Updating...":"Update"))]):t._e()],1)]),t.oldConfig.enabled&&t.config.enabled?[]==])
 
 assert(io.open(arg[2], "wb")):write(s)
 LUA
