@@ -58,3 +58,16 @@ opkg install wget
    ```
 
 
+
+---
+## GL.iNet: Remove GoodCloud and AstroWarp
+Run on the router. It removes them again after firmware upgrades, as long as "Keep settings" is on.
+   ```sh
+   wget -qO /tmp/rg.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/scripts/remove-goodcloud.sh && sh /tmp/rg.sh install
+   ```
+   To stop it
+   ```sh
+   sh /etc/remove-goodcloud/remove-goodcloud.sh uninstall
+   ```
+
+Checked on GL-MT3000 4.11.4 firmware in an emulator. Based on [Thaad-QR/glinet-remove-goodcloud](https://github.com/Thaad-QR/glinet-remove-goodcloud).
