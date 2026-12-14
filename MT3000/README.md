@@ -32,6 +32,17 @@ Undo (removes the box and puts AdGuard's earlier settings back):
 sh /etc/adguard-sync/adguard-sync.sh uninstall
 ```
 
+## Live traffic chart
+A chart on the Internet page with the last 3 minutes of download and upload on the connection in use. The router keeps those 3 minutes in memory, so the chart is already full when the page opens, on any device; it starts empty after a reboot. Cost on the MT3000: about 0.1% of the processor to record, 0.2% more while the page is open. The numbers were checked on a wired connection, not yet on a Wi-Fi repeater uplink.
+
+```sh
+wget -qO /tmp/lt.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/live-traffic.sh && sh /tmp/lt.sh
+```
+Undo (removes the chart and stops the recording):
+```sh
+sh /etc/live-traffic/live-traffic.sh uninstall
+```
+
 ## Speedtest on each connection
 Puts a Speedtest button on the Internet page for Ethernet, Repeater, Tethering and Cellular, shown only while that connection is up. It runs Ookla's official command line through that one connection and shows the numbers live. Ookla's program is downloaded from Ookla on the first test and checked against a fixed checksum; it is for personal use. A test uses real data, over 1 GB on a fast connection.
 
