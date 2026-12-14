@@ -4,7 +4,7 @@
 #   sh remove-goodcloud.sh check     report only, changes nothing (default)
 #   sh remove-goodcloud.sh remove    back up, remove, verify
 #   sh remove-goodcloud.sh install   remove, and redo it after firmware upgrades
-#   sh remove-goodcloud.sh uninstall stop redoing it
+#   sh remove-goodcloud.sh uninstall put it all back
 #
 # Based on a manual removal on a GL-E5800 (Mudi 7), firmware 4.10.4.
 # Also checked against the GL-MT3000 4.11.4 firmware in an emulator.
@@ -98,6 +98,33 @@ do_remove() {
     echo "Done. Reload the admin panel with Ctrl+F5."
 }
 
+# bring removed packages back from the firmware's read-only copy in /rom
+restore_packages() {
+    status="$ROOT/usr/lib/opkg/status"
+    for p in $PKGS; do
+        installed "$p" && continue
+        list="/rom/usr/lib/opkg/info/$p.list"
+        [ -f "$list" ] || continue
+        while read -r f _; do
+            [ -e "/rom$f" ] || [ -L "/rom$f" ] || continue
+            [ -d "/rom$f" ] && [ ! -L "/rom$f" ] && continue
+            # settings that are still there stay as they are
+            case "$f" in /etc/config/*) [ -e "$ROOT$f" ] && continue ;; esac
+            mkdir -p "$ROOT${f%/*}" && cp -a "/rom$f" "$ROOT$f"
+            case "$f" in /etc/init.d/*)
+                for l in /rom/etc/rc.d/[SK][0-9][0-9]"${f##*/}"; do
+                    [ -L "$l" ] && mkdir -p "$ROOT/etc/rc.d" && cp -a "$l" "$ROOT/etc/rc.d/"
+                done ;;
+            esac
+        done <"$list"
+        cp /rom/usr/lib/opkg/info/"$p".* "$ROOT/usr/lib/opkg/info/"
+        # and tell opkg it is installed
+        awk -v RS= -v ORS='\n\n' -v want="Package: $p\n" 'index($0 "\n", want) != 1' "$status" >"$status.new" &&
+            awk -v RS= -v ORS='\n\n' -v want="Package: $p\n" 'index($0 "\n", want) == 1' /rom/usr/lib/opkg/status >>"$status.new" &&
+            mv "$status.new" "$status" && echo "Put back: $p"
+    done
+}
+
 do_install() {
     [ -f "$0" ] || { echo "Save the script to a file first, then run install."; exit 1; }
     mkdir -p "$ROOT$APP_DIR" "$ROOT/etc/init.d" "$ROOT/etc/rc.d" "$ROOT/lib/upgrade/keep.d" || exit 1
@@ -131,7 +158,15 @@ EOF
 do_uninstall() {
     rm -f "$ROOT$BOOT_LINK" "$ROOT$INIT" "$ROOT$APP" "$ROOT$KEEP_LIST"
     rmdir "$ROOT$APP_DIR" 2>/dev/null
-    echo "Uninstalled. Removed packages return with a firmware upgrade or factory reset."
+    restore_packages
+    [ -f "$HOME_HTML" ] &&
+        sed -i 's#<style>\.cloud-entry,\.cloud-entry+\.divide-right{display:none!important}</style>##' "$HOME_HTML"
+    # remote access switches, back to how the firmware ships them
+    for o in ssh_en web_en; do
+        v="$(uci -c /rom/etc/config -q get "rtty.general.$o")" && uci -q set "rtty.general.$o=$v" && uci commit rtty
+    done
+    if [ -n "$(installed_pkgs)" ]; then echo "GoodCloud is back. Reboot the router to finish."
+    else echo "Stopped. Removed packages return with a firmware upgrade or factory reset."; fi
 }
 
 need_root() { [ "$(id -u)" = 0 ] || [ -n "$ROOT" ] || { echo "Run as root."; exit 1; }; }

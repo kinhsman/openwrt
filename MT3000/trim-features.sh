@@ -4,7 +4,7 @@
 #
 #   sh trim-features.sh check      report only, changes nothing (default)
 #   sh trim-features.sh install    remove, and redo it after firmware upgrades
-#   sh trim-features.sh uninstall  stop redoing it
+#   sh trim-features.sh uninstall  put everything back
 #
 # Built against firmware 4.11.4. The OpenVPN client, QoS and the traffic engine
 # that QoS shares with Content Filter are left alone.
@@ -18,6 +18,7 @@ gl-sdk4-ui-contentprotection
 gl-sdk4-ui-parental-control kmod-gl-sdk4-parental-control"
 SERVICES="gl-mesh zerotier tor parental_control"
 HIDDEN="/usr/share/oui/menu.d/flowstatistics.json"   # Data Statistics
+ROOT="${ROOT:-}"   # only used for testing
 
 APP_DIR="/etc/trim-features"
 APP="$APP_DIR/trim-features.sh"
@@ -59,6 +60,33 @@ do_remove() {
     [ -z "$(installed_pkgs)" ]
 }
 
+# bring removed packages back from the firmware's read-only copy in /rom
+restore_packages() {
+    status="$ROOT/usr/lib/opkg/status"
+    for p in $PKGS; do
+        installed "$p" && continue
+        list="/rom/usr/lib/opkg/info/$p.list"
+        [ -f "$list" ] || continue
+        while read -r f _; do
+            [ -e "/rom$f" ] || [ -L "/rom$f" ] || continue
+            [ -d "/rom$f" ] && [ ! -L "/rom$f" ] && continue
+            # settings that are still there stay as they are
+            case "$f" in /etc/config/*) [ -e "$ROOT$f" ] && continue ;; esac
+            mkdir -p "$ROOT${f%/*}" && cp -a "/rom$f" "$ROOT$f"
+            case "$f" in /etc/init.d/*)
+                for l in /rom/etc/rc.d/[SK][0-9][0-9]"${f##*/}"; do
+                    [ -L "$l" ] && mkdir -p "$ROOT/etc/rc.d" && cp -a "$l" "$ROOT/etc/rc.d/"
+                done ;;
+            esac
+        done <"$list"
+        cp /rom/usr/lib/opkg/info/"$p".* "$ROOT/usr/lib/opkg/info/"
+        # and tell opkg it is installed
+        awk -v RS= -v ORS='\n\n' -v want="Package: $p\n" 'index($0 "\n", want) != 1' "$status" >"$status.new" &&
+            awk -v RS= -v ORS='\n\n' -v want="Package: $p\n" 'index($0 "\n", want) == 1' /rom/usr/lib/opkg/status >>"$status.new" &&
+            mv "$status.new" "$status" && echo "Put back: $p"
+    done
+}
+
 install_hook() {
     [ -f "$0" ] || { echo "Save the script to a file first, then run install."; exit 1; }
     mkdir -p "$APP_DIR" || exit 1
@@ -92,9 +120,10 @@ case "${1:-check}" in
     install) install_hook; do_remove ;;
     uninstall)
         # /rom holds the untouched firmware copy of the menu entry.
-        [ -f "/rom$HIDDEN" ] && cp "/rom$HIDDEN" "$HIDDEN"
         rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST"
         rmdir "$APP_DIR" 2>/dev/null
-        echo "Uninstalled. Removed packages return with a firmware upgrade or factory reset." ;;
+        [ -f "/rom$HIDDEN" ] && cp "/rom$HIDDEN" "$HIDDEN"
+        restore_packages
+        echo "Everything is back. Reboot the router to finish." ;;
     *) echo "Usage: sh $0 [check|install|uninstall]"; exit 2 ;;
 esac
