@@ -14,6 +14,7 @@ RPC="/usr/lib/oui-httpd/rpc/cloudflare_ddns"   # what the page talks to
 PAGE="/www/views/gl-sdk4-ui-cloudflareddns.common.js.gz"
 MENU="/usr/share/oui/menu.d/cloudflare-ddns.json"
 STOCK_MENU="/usr/share/oui/menu.d/dynamicdns.json"
+HOME_JS="/www/views/gl-sdk4-ui-home.common.js.gz"   # draws the side menu
 STOCK="gl-sdk4-ui-dynamicdns gl-sdk4-ddns"
 HOTPLUG="/etc/hotplug.d/iface/99-cloudflare-ddns"
 INIT="/etc/init.d/cloudflare-ddns"
@@ -509,6 +510,43 @@ write_page() {
 JS
 }
 
+# patch_menu <firmware js> <output>: green dot while DDNS works, orange when not
+patch_menu() {
+    lua - "$1" "$2" <<'LUA'
+local s = assert(io.open(arg[1], "rb")):read("*a")
+local function swap(old, new)
+    local a, b = s:find(old, 1, true)
+    if not a or s:find(old, b + 1, true) then os.exit(1) end
+    s = s:sub(1, a - 1) .. new .. s:sub(b + 1)
+end
+local watch = [==[mixins:[{data:function(){return{cfDot:null}},created:function(){this.cfPoll()},]==]
+    .. [==[beforeDestroy:function(){this.cfGone=!0,clearTimeout(this.cfTimer)},methods:{cfPoll:function(){]==]
+    .. [==[var v=this,next=function(){v.cfGone||(v.cfTimer=setTimeout(v.cfPoll,15000))};]==]
+    .. [==[window.$rpcRequest("call",["sid","cloudflare_ddns","get_status",{}]).then(function(r){]==]
+    .. [==[v.cfDot=r.enabled?r.ip&&!r.error?"is-active":"is-connecting":null,next()}).catch(next)}}}],]==]
+swap([==[name:"aside-nav",]==], [==[name:"aside-nav",]==] .. watch)
+swap([==[...E(c),]==], [==[...E(c),cloudflareddns:this.cfDot,]==])
+assert(io.open(arg[2], "wb")):write(s)
+LUA
+}
+
+# GL only puts a menu dot on its own services, so teach the menu ours
+add_dot() {
+    [ -f "$HOME_JS" ] || return 0
+    tmp="$(mktemp -d)" || return 1
+    gzip -dc "$HOME_JS" >"$tmp/now.js"
+    # Already changed once? Start again from the untouched firmware copy.
+    if grep -q 'cloudflare_ddns' "$tmp/now.js"; then gzip -dc "/rom$HOME_JS" >"$tmp/old.js"
+    else cp "$tmp/now.js" "$tmp/old.js"; fi
+    if ! patch_menu "$tmp/old.js" "$tmp/new.js"; then
+        echo "This firmware's menu is different, so no green dot was added."
+    elif ! cmp -s "$tmp/new.js" "$tmp/now.js"; then
+        gzip -9 -c "$tmp/new.js" >"$HOME_JS.tmp" && chmod 644 "$HOME_JS.tmp" && mv "$HOME_JS.tmp" "$HOME_JS"
+    fi
+    rm -f "$tmp/now.js" "$tmp/old.js" "$tmp/new.js" "$HOME_JS.tmp"
+    rmdir "$tmp"
+}
+
 stock_installed() {
     for p in $STOCK; do opkg list-installed "$p" | grep -q . && echo "$p"; done
 }
@@ -586,6 +624,7 @@ EOF
     printf '\n%s\n%s\n%s\n%s\n%s\n%s\n' "$APP" "$APP_DIR/config.json" "$APP_DIR/auth" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST"
 
     remove_stock
+    add_dot
 }
 
 case "${1:-install}" in
@@ -605,6 +644,7 @@ case "${1:-install}" in
             "$CORE" "$APP_DIR/config.json" "$APP_DIR/auth" "$APP" /tmp/cloudflare-ddns.json
         rmdir "$APP_DIR" 2>/dev/null
         restore_stock
+        [ -f "/rom$HOME_JS" ] && cp "/rom$HOME_JS" "$HOME_JS"
         reload_web
         echo "Removed, and GL's Dynamic DNS is back. Your record in Cloudflare is left as it is." ;;
     *) echo "Usage: sh $0 [check|install|uninstall]"; exit 2 ;;
