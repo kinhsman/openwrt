@@ -49,6 +49,11 @@ do_remove() {
         uci commit gl_dpi_content_protection
         /etc/init.d/gl_dpi restart
     fi
+    # Tor leaves a firewall entry pointing at a file that went with it.
+    if [ -n "$(uci -q get firewall.tor_skip_local)" ] && [ ! -f /etc/firewall.tor.fw3 ]; then
+        uci delete firewall.tor_skip_local
+        uci commit firewall
+    fi
     rm -f "$HIDDEN"
     show_status
     [ -z "$(installed_pkgs)" ]
