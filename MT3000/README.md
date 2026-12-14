@@ -66,7 +66,7 @@ sh /etc/custom-mac/custom-mac.sh uninstall
 ```
 
 ## Remove features you do not use
-Removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control, and hides Data Statistics. The OpenVPN client and QoS stay.
+Removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control, and hides Data Statistics and Network Storage. The OpenVPN client and QoS stay.
 
 ```sh
 wget -qO /tmp/tf.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/trim-features.sh && sh /tmp/tf.sh install

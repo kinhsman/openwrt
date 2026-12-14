@@ -1,6 +1,7 @@
 #!/bin/sh
 # trim-features.sh - GL-MT3000: remove Mesh, OpenVPN Server, ZeroTier, Tor,
-# Content Filter and Parental Control, and hide Data Statistics from the menu.
+# Content Filter and Parental Control, and hide Data Statistics and Network
+# Storage from the menu.
 #
 #   sh trim-features.sh check      report only, changes nothing (default)
 #   sh trim-features.sh install    remove, and redo it after firmware upgrades
@@ -17,7 +18,9 @@ gl-sdk4-ui-torview gl-sdk4-tor tor-geoip tor
 gl-sdk4-ui-contentprotection
 gl-sdk4-ui-parental-control kmod-gl-sdk4-parental-control"
 SERVICES="gl-mesh zerotier tor parental_control"
-HIDDEN="/usr/share/oui/menu.d/flowstatistics.json"   # Data Statistics
+# hidden from the menu only, file name then the label shown in the admin panel
+HIDDEN="flowstatistics:Data_Statistics nasview:Network_Storage"
+MENU="/usr/share/oui/menu.d"
 ROOT="${ROOT:-}"   # only used for testing
 
 APP_DIR="/etc/trim-features"
@@ -32,7 +35,10 @@ installed_pkgs() { for p in $PKGS; do installed "$p" && echo "$p"; done; }
 show_status() {
     left="$(installed_pkgs)"
     if [ -n "$left" ]; then echo "Still installed:"; echo "$left"; else echo "All listed packages removed."; fi
-    if [ -f "$HIDDEN" ]; then echo "Data Statistics: in the menu"; else echo "Data Statistics: hidden"; fi
+    for h in $HIDDEN; do
+        label="$(echo "${h#*:}" | tr _ ' ')"
+        if [ -f "$MENU/${h%:*}.json" ]; then echo "$label: in the menu"; else echo "$label: hidden"; fi
+    done
 }
 
 do_remove() {
@@ -55,7 +61,7 @@ do_remove() {
         uci delete firewall.tor_skip_local
         uci commit firewall
     fi
-    rm -f "$HIDDEN"
+    for h in $HIDDEN; do rm -f "$MENU/${h%:*}.json"; done
     show_status
     [ -z "$(installed_pkgs)" ]
 }
@@ -119,10 +125,13 @@ case "${1:-check}" in
     check) show_status ;;
     install) install_hook; do_remove ;;
     uninstall)
-        # /rom holds the untouched firmware copy of the menu entry.
+        # /rom holds the untouched firmware copy of the menu entries.
         rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST"
         rmdir "$APP_DIR" 2>/dev/null
-        [ -f "/rom$HIDDEN" ] && cp "/rom$HIDDEN" "$HIDDEN"
+        for h in $HIDDEN; do
+            f="$MENU/${h%:*}.json"
+            [ -f "/rom$f" ] && cp "/rom$f" "$f"
+        done
         restore_packages
         echo "Everything is back. Reboot the router to finish." ;;
     *) echo "Usage: sh $0 [check|install|uninstall]"; exit 2 ;;
