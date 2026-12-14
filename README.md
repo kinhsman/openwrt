@@ -71,3 +71,14 @@ Run on the router. It removes them again after firmware upgrades, as long as "Ke
    ```
 
 Checked on GL-MT3000 4.11.4 firmware in an emulator. Based on [Thaad-QR/glinet-remove-goodcloud](https://github.com/Thaad-QR/glinet-remove-goodcloud).
+
+---
+## GL-MT3000: type your own WAN MAC address
+Adds "Custom" to MAC Mode under Network > Ethernet Port > WAN settings. Built against firmware 4.11.4 and kept through upgrades when "Keep settings" is on.
+   ```sh
+   wget -qO /tmp/cm.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/custom-mac.sh && sh /tmp/cm.sh install
+   ```
+   To put the original menu back
+   ```sh
+   sh /etc/custom-mac/custom-mac.sh uninstall
+   ```
