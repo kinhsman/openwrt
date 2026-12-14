@@ -74,7 +74,7 @@ Checked on GL-MT3000 4.11.4 firmware in an emulator. Based on [Thaad-QR/glinet-r
 
 ---
 ## GL-MT3000: type your own WAN MAC address
-Adds "Custom" to MAC Mode under Network > Ethernet Port > WAN settings. Built against firmware 4.11.4 and kept through upgrades when "Keep settings" is on.
+Adds "Custom" to MAC Mode under Network > Ethernet Port > WAN settings. Also shows a Factory / Clone / Custom / Random badge next to the WAN address. Custom means the address belongs to no known device. Built against firmware 4.11.4 and kept through upgrades when "Keep settings" is on.
    ```sh
    wget -qO /tmp/cm.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/custom-mac.sh && sh /tmp/cm.sh install
    ```

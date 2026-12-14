@@ -1,6 +1,7 @@
 #!/bin/sh
 # custom-mac.sh - GL-MT3000: add "Custom" to the MAC Mode menu so you can type
-# your own WAN MAC address (Network > Ethernet Port > WAN settings).
+# your own WAN MAC address (Network > Ethernet Port > WAN settings), and show a
+# Factory / Clone / Custom / Random badge next to the address on that page.
 #
 #   sh custom-mac.sh install     add it, and add it again after firmware upgrades
 #   sh custom-mac.sh uninstall   put the original menu back
@@ -42,6 +43,14 @@ swap([=[["clone"===t.form.macaddr.mode?e("div",{staticClass:"mac-clone-field"},[
 swap([[this.$set(this.form,"macCloneAddr",this.firstClientMac||"")}}catch(t){}},getFormData(){const t=this.$deepCopy(this.form);]],
      [[this.$set(this.form,"macCloneAddr",this.firstClientMac||""),t&&!this.clientList.some((e=>e.mac===t))&&this.$set(this.form,"customMac",!0)}}catch(t){}},getFormData(){const t=this.$deepCopy(this.form);delete t.customMac;]])
 
+-- badge: the router saves Custom as "clone", so an address that belongs to no
+-- known device reads as Custom (same rule the settings window uses)
+swap([=[this.ports=r.map((t=>{const e=a.find((e=>e.name===t.name))||{};return{...t,...e}}))}catch(t){}}]=],
+     [=[const n=await x("call",["sid","clients","get_list",{}]).catch((()=>null)),o=(n&&n.clients||[]).map((t=>String(t.mac).toUpperCase()));this.ports=r.map((t=>{const e=a.find((e=>e.name===t.name))||{},r={...t,...e},n=r.macaddr;return n&&(r.macBadge="default"===n.mode?"Factory":"random"===n.mode?"Random":"clone"===n.mode?o.includes(String(n.macaddr).toUpperCase())?"Clone":"Custom":""),r}))}catch(t){}}]=])
+
+swap([=[t._v(t._s(t.formatCell("value",t.isWanMode(r.mode)?t.wanMac(r.macaddr):"").text))])]]=],
+     [=[t._v(t._s(t.formatCell("value",t.isWanMode(r.mode)?t.wanMac(r.macaddr):"").text))]),t.isWanMode(r.mode)&&r.macBadge?e("span",{staticClass:"mac-badge",staticStyle:{display:"inline-block","margin-left":"8px",padding:"0 8px","font-size":"12px","line-height":"18px","white-space":"nowrap","vertical-align":"middle",border:"1px solid var(--primary)","border-radius":"9px",color:"var(--primary)"}},[t._v(t._s(r.macBadge))]):t._e()]]=])
+
 assert(io.open(arg[2], "wb")):write(s)
 LUA
 }
@@ -49,15 +58,20 @@ LUA
 apply() {
     tmp="$(mktemp -d)" || return 1
     rc=1
-    if ! gzip -dc "$FILE" >"$tmp/old.js"; then
+    if ! gzip -dc "$FILE" >"$tmp/now.js"; then
         echo "Menu file not found, nothing changed."
-    elif grep -q 'customMac' "$tmp/old.js"; then
-        echo "Custom option already there."; rc=0
-    elif patch_js "$tmp/old.js" "$tmp/new.js" && gzip -9 -c "$tmp/new.js" >"$FILE.tmp" &&
-        chmod 644 "$FILE.tmp" && mv "$FILE.tmp" "$FILE"; then
-        echo "Custom option added. Reload the admin panel with Ctrl+F5."; rc=0
     else
-        echo "This firmware's menu is different, nothing changed."
+        # Already changed once? Start again from the untouched firmware copy, so
+        # a newer version of this script replaces an older one.
+        if grep -q 'customMac' "$tmp/now.js"; then gzip -dc "/rom$FILE" >"$tmp/old.js"
+        else cp "$tmp/now.js" "$tmp/old.js"; fi
+        if ! patch_js "$tmp/old.js" "$tmp/new.js"; then
+            echo "This firmware's menu is different, nothing changed."
+        elif cmp -s "$tmp/new.js" "$tmp/now.js"; then
+            echo "Already up to date."; rc=0
+        elif gzip -9 -c "$tmp/new.js" >"$FILE.tmp" && chmod 644 "$FILE.tmp" && mv "$FILE.tmp" "$FILE"; then
+            echo "MAC menu updated. Reload the admin panel with Ctrl+F5."; rc=0
+        fi
     fi
     rm -rf "$tmp" "$FILE.tmp"
     return $rc
