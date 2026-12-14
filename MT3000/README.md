@@ -1,0 +1,68 @@
+# GL-MT3000 (Beryl AX) add-ons
+
+Scripts for GL.iNet firmware 4.x, built and checked on 4.11.4.
+
+Every script here:
+- is run on the router with one line,
+- stays in place after a reboot, and after a firmware upgrade when "Keep settings" is on,
+- has a one-line undo.
+
+If the router has no `wget` with HTTPS support, run `opkg update && opkg install wget` first.
+After installing or undoing, reload the admin panel with Ctrl+F5 (Cmd+Shift+R on a Mac).
+
+## Cloudflare DDNS instead of GL's Dynamic DNS
+Removes GL's Dynamic DNS and puts a new page at Applications > Dynamic DNS: paste your own API token (the page shows how to make one), load your domains, pick one and a name. The address is checked every 5 minutes and when the internet reconnects. IPv4 only, not proxied. The menu shows a green dot while it works and an orange one when it does not.
+
+```sh
+wget -qO /tmp/cd.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/cloudflare-ddns.sh && sh /tmp/cd.sh
+```
+Undo (puts GL's Dynamic DNS back):
+```sh
+sh /etc/cloudflare-ddns/cloudflare-ddns.sh uninstall
+```
+
+## Update Tailscale to the latest
+Replaces the firmware's Tailscale with the latest stable release, checks the download, and goes back if it does not come online. Also adds a Version row to the Tailscale page, with an Update button when a newer release is out.
+
+```sh
+wget -qO /tmp/ut.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/update-tailscale.sh && sh /tmp/ut.sh
+```
+Undo (goes back to the firmware's Tailscale):
+```sh
+sh /etc/update-tailscale/update-tailscale.sh uninstall
+```
+
+## Type your own WAN MAC address
+Adds "Custom" to MAC Mode under Network > Ethernet Port > WAN settings, and shows a Factory / Clone / Custom / Random badge next to the WAN address. Custom means the address belongs to no known device.
+
+```sh
+wget -qO /tmp/cm.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/custom-mac.sh && sh /tmp/cm.sh install
+```
+Undo (puts the original menu back):
+```sh
+sh /etc/custom-mac/custom-mac.sh uninstall
+```
+
+## Remove features you do not use
+Removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control, and hides Data Statistics. The OpenVPN client and QoS stay.
+
+```sh
+wget -qO /tmp/tf.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/trim-features.sh && sh /tmp/tf.sh install
+```
+Undo (puts the features back from the firmware's own copy, then reboot):
+```sh
+sh /etc/trim-features/trim-features.sh uninstall
+```
+
+## Remove GoodCloud and AstroWarp
+Removes the cloud, remote terminal and AstroWarp parts and hides the cloud button.
+
+```sh
+wget -qO /tmp/rg.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/scripts/remove-goodcloud.sh && sh /tmp/rg.sh install
+```
+Undo (puts them back from the firmware's own copy, then reboot):
+```sh
+sh /etc/remove-goodcloud/remove-goodcloud.sh uninstall
+```
+
+Based on [Thaad-QR/glinet-remove-goodcloud](https://github.com/Thaad-QR/glinet-remove-goodcloud).
