@@ -142,14 +142,15 @@ end
 local M = {}
 
 function M.get_status()
-    local found, up, last = devices(), {}, {}
+    local running, up, last = busy(), {}, {}
+    local ok, kept = pcall(cjson.decode, running and read(RUN .. "/up.json") or "")
+    local found = not (ok and type(kept) == "table") and devices() or nil
     for _, k in ipairs(KINDS) do
-        up[k] = found[k] ~= nil
+        if found then up[k] = found[k] ~= nil else up[k] = kept[k] == true end
         local f = DIR .. "/last-" .. k .. ".txt"
         local text = read(f)
         if text then last[k] = { text = screen(text), age = age(f) } end
     end
-    local running = busy()
     local kind = (read(RUN .. "/kind") or ""):match("%a+")
     local now
     if kind and (running or read(RUN .. "/done")) then
@@ -160,12 +161,20 @@ end
 
 function M.start(args)
     local kind = tostring(args and args.kind)
-    local dev = devices()[kind]
+    local found = devices()
+    local dev = found[kind]
     if not dev then return { problem = "That connection is not up." } end
     if busy() then return { problem = "A test is already running." } end
     os.execute("mkdir -p " .. RUN .. "; rmdir " .. RUN .. "/lock 2>/dev/null")
     if not sh("mkdir " .. RUN .. "/lock && echo ok"):match("ok") then return { problem = "A test is already running." } end
     os.execute("rm -f " .. RUN .. "/done; : > " .. RUN .. "/out; echo " .. kind .. " > " .. RUN .. "/kind")
+    local up = {}
+    for _, k in ipairs(KINDS) do up[k] = found[k] ~= nil end
+    local f = io.open(RUN .. "/up.json", "w")
+    if f then
+        f:write(cjson.encode(up))
+        f:close()
+    end
     os.execute("(export PATH=/usr/sbin:/usr/bin:/sbin:/bin; sh " .. DIR .. "/speedtest-wan.sh run " .. dev .. " " .. kind .. ") </dev/null >/dev/null 2>&1 &")
     return {}
 end
@@ -184,27 +193,31 @@ write_widget() {
     "@media(max-width:600px){.wst-open{right:56px;width:30px;padding:0;justify-content:center}.wst-open span{display:none}}",
     ".small-card .wst-open{right:56px;width:30px;padding:0;justify-content:center}.small-card .wst-open span{display:none}",
     ".wst-body{padding:20px}",
-    ".wst-dlg{width:520px!important;max-width:94vw}",
+    ".wst-dlg{width:740px!important;max-width:96vw!important}",
     ".wst-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}",
     ".wst-nums b{display:block;font-weight:400;font-size:26px;color:var(--text-regular);font-variant-numeric:tabular-nums}",
     ".wst-nums span{font-size:12px;color:var(--text-weak)}",
     ".wst-where{margin:10px 0;text-align:center;font-size:13px;color:var(--text-weak);min-height:18px}",
-    ".wst-out{margin:0;height:170px;overflow:auto;padding:10px 12px;border-radius:4px;background:var(--background-subtitle);color:var(--text-weak);font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-word;text-align:left}",
+    ".wst-out{margin:0;min-height:270px;padding:10px 12px;border-radius:4px;background:var(--background-subtitle);color:var(--text-weak);font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-word;text-align:left}",
     ".wst-note{margin:10px 0 0;font-size:12px;color:var(--text-weak);text-align:center}",
-    ".wst-btns{display:flex;justify-content:center;padding-top:16px}"
+    ".wst-btns{display:flex;justify-content:center;padding-top:16px}",
+    // last, so it wins over the rules above on a phone
+    "@media(max-width:600px){.wst-body{padding:12px}.wst-out{min-height:0;font-size:10px;padding:8px}}"
   ].join("");
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
-  var last = null, lastAt = 0;
+  var last = null, lastAt = 0, waiting = false;
 
   function rpc(method, args) {
-    return window.$rpcRequest("call", ["sid", "speedtest_wan", method, args || {}]);
+    // the test fills the line, so give replies longer than the page's usual 10 s
+    return window.$rpcRequest("call", ["sid", "speedtest_wan", method, args || {}], { timeout: 30000 });
   }
   // the four cards share one answer instead of each asking the router
   function status(fresh) {
-    if (fresh || !last || Date.now() - lastAt > 900) {
+    if (fresh || !last || (!waiting && Date.now() - lastAt > 900)) {
       lastAt = Date.now();
+      waiting = true;
       last = rpc("get_status");
-      last.catch(function () { last = null; });
+      last.then(function () { waiting = false; }, function () { waiting = false; last = null; });
     }
     return last;
   }
@@ -233,16 +246,13 @@ write_widget() {
       start: function () {
         var vm = this;
         vm.asking = true;
+        // stays "Testing..." until the router says where the test is
+        function settle() { vm.asking = false; vm.poll(); }
         rpc("start", { kind: vm.kind }).then(function (r) {
           if (r.problem) vm.$message.error(r.problem);
-          vm.asking = false;
-          status(true).then(function (s) { vm.s = s; vm.poll(); });
-        }).catch(function () { vm.asking = false; });
+          return status(true).then(function (s) { vm.s = s; });
+        }).then(settle, settle);
       }
-    },
-    updated: function () {
-      var out = document.querySelector(".wst-out-" + this.kind);
-      if (out) out.scrollTop = out.scrollHeight;
     },
     render: function (h) {
       var vm = this, s = this.s, kind = this.kind;
@@ -271,13 +281,13 @@ write_widget() {
           on: { click: function (e) { e.stopPropagation(); vm.open = true; vm.poll(true); } }
         }, [gauge, h("span", ["Speedtest"])]),
         h("el-dialog", {
-          attrs: { visible: vm.open, title: "Speedtest: " + TITLES[kind], "custom-class": "wst-dlg", "append-to-body": true },
+          attrs: { visible: vm.open, title: "Speedtest: " + TITLES[kind], "custom-class": "wst-dlg", "append-to-body": true, top: "4vh" },
           on: { "update:visible": function (v) { vm.open = v; } }
         }, [
           h("div", { staticClass: "wst-body" }, [
           h("div", { staticClass: "wst-nums" }, [number("Download Mbps", down), number("Upload Mbps", up), number("Ping ms", ping)]),
           h("div", { staticClass: "wst-where" }, [where]),
-          h("pre", { staticClass: "wst-out wst-out-" + kind }, [text || "Ookla's own text shows here while the test runs."]),
+          h("pre", { staticClass: "wst-out" }, [text || "Ookla's own text shows here while the test runs."]),
           h("p", { staticClass: "wst-note" }, ["A test uses real data, over 1 GB on a fast connection."]),
           h("div", { staticClass: "wst-btns" }, [
             h("gl-button", {
