@@ -104,3 +104,14 @@ Replaces the firmware's Tailscale with the latest stable release, checks the dow
    ```sh
    sh /etc/update-tailscale/update-tailscale.sh uninstall
    ```
+
+---
+## GL-MT3000: Cloudflare DDNS instead of GL's Dynamic DNS
+Removes GL's Dynamic DNS and puts a new page at Applications > Dynamic DNS: paste your own API token (the page shows how to make one), load your domains, pick one and a name. Checked every 5 minutes and when the internet reconnects. IPv4 only, not proxied. Comes back after firmware upgrades when "Keep settings" is on.
+   ```sh
+   wget -qO /tmp/cd.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/cloudflare-ddns.sh && sh /tmp/cd.sh
+   ```
+   To remove it and get GL's Dynamic DNS back
+   ```sh
+   sh /etc/cloudflare-ddns/cloudflare-ddns.sh uninstall
+   ```
