@@ -82,3 +82,14 @@ Adds "Custom" to MAC Mode under Network > Ethernet Port > WAN settings. Built ag
    ```sh
    sh /etc/custom-mac/custom-mac.sh uninstall
    ```
+
+---
+## GL-MT3000: remove features you do not use
+Removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control, and hides Data Statistics. Built against firmware 4.11.4 and redone after upgrades when "Keep settings" is on. The OpenVPN client and QoS stay.
+   ```sh
+   wget -qO /tmp/tf.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/trim-features.sh && sh /tmp/tf.sh install
+   ```
+   To stop redoing it (removed features come back with a firmware upgrade or factory reset)
+   ```sh
+   sh /etc/trim-features/trim-features.sh uninstall
+   ```

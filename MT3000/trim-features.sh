@@ -1,0 +1,95 @@
+#!/bin/sh
+# trim-features.sh - GL-MT3000: remove Mesh, OpenVPN Server, ZeroTier, Tor,
+# Content Filter and Parental Control, and hide Data Statistics from the menu.
+#
+#   sh trim-features.sh check      report only, changes nothing (default)
+#   sh trim-features.sh install    remove, and redo it after firmware upgrades
+#   sh trim-features.sh uninstall  stop redoing it
+#
+# Built against firmware 4.11.4. The OpenVPN client, QoS and the traffic engine
+# that QoS shares with Content Filter are left alone.
+
+# Order matters: packages that depend on others come first.
+PKGS="gl-sdk5-mesh gl-sdk4-ui-mesh prplmesh
+gl-sdk4-ui-ovpnserver gl-sdk4-ovpn-server
+gl-sdk4-ui-zerotierview gl-sdk4-zerotier zerotier
+gl-sdk4-ui-torview gl-sdk4-tor tor-geoip tor
+gl-sdk4-ui-contentprotection
+gl-sdk4-ui-parental-control kmod-gl-sdk4-parental-control"
+SERVICES="gl-mesh zerotier tor parental_control"
+HIDDEN="/usr/share/oui/menu.d/flowstatistics.json"   # Data Statistics
+
+APP_DIR="/etc/trim-features"
+APP="$APP_DIR/trim-features.sh"
+INIT="/etc/init.d/trim-features"
+BOOT_LINK="/etc/rc.d/S99trim-features"
+KEEP_LIST="/lib/upgrade/keep.d/trim-features"
+
+installed() { opkg list-installed 2>/dev/null | grep -q "^$1 - "; }
+installed_pkgs() { for p in $PKGS; do installed "$p" && echo "$p"; done; }
+
+show_status() {
+    left="$(installed_pkgs)"
+    if [ -n "$left" ]; then echo "Still installed:"; echo "$left"; else echo "All listed packages removed."; fi
+    if [ -f "$HIDDEN" ]; then echo "Data Statistics: in the menu"; else echo "Data Statistics: hidden"; fi
+}
+
+do_remove() {
+    for s in $SERVICES; do
+        [ -x "/etc/init.d/$s" ] || continue
+        "/etc/init.d/$s" stop >/dev/null 2>&1
+        "/etc/init.d/$s" disable
+    done
+    # No --force: opkg refuses if something else still needs a package.
+    for p in $(installed_pkgs); do opkg remove "$p"; done
+
+    # The filter engine stays for QoS, so make sure filtering itself is off.
+    if [ "$(uci -q get gl_dpi_content_protection.content_protection.enabled)" = 1 ]; then
+        uci set gl_dpi_content_protection.content_protection.enabled=0
+        uci commit gl_dpi_content_protection
+        /etc/init.d/gl_dpi restart
+    fi
+    rm -f "$HIDDEN"
+    show_status
+    [ -z "$(installed_pkgs)" ]
+}
+
+install_hook() {
+    [ -f "$0" ] || { echo "Save the script to a file first, then run install."; exit 1; }
+    mkdir -p "$APP_DIR" || exit 1
+    [ "$0" -ef "$APP" ] || cp "$0" "$APP" || exit 1
+    cat >"$INIT" <<EOF
+#!/bin/sh /etc/rc.common
+START=99
+
+boot() {
+    (
+        for try in 1 2 3; do
+            sleep 60
+            out="\$(/bin/sh $APP install 2>&1)"
+            rc=\$?
+            echo "\$out" | logger -t trim-features
+            [ \$rc = 0 ] && break
+        done
+    ) >/dev/null 2>&1 </dev/null &
+}
+EOF
+    chmod +x "$INIT" && ln -sf ../init.d/trim-features "$BOOT_LINK" || exit 1
+    # Files listed here survive upgrades. The leading blank line guards against
+    # a neighbouring list with no final newline.
+    printf '\n%s\n%s\n%s\n%s\n' "$APP" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST" || exit 1
+}
+
+command -v opkg >/dev/null || { echo "opkg not found: run this on the router."; exit 1; }
+
+case "${1:-check}" in
+    check) show_status ;;
+    install) install_hook; do_remove ;;
+    uninstall)
+        # /rom holds the untouched firmware copy of the menu entry.
+        [ -f "/rom$HIDDEN" ] && cp "/rom$HIDDEN" "$HIDDEN"
+        rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST"
+        rmdir "$APP_DIR" 2>/dev/null
+        echo "Uninstalled. Removed packages return with a firmware upgrade or factory reset." ;;
+    *) echo "Usage: sh $0 [check|install|uninstall]"; exit 2 ;;
+esac
