@@ -1,9 +1,11 @@
 #!/bin/sh
 # update-tailscale.sh - GL-MT3000: replace the firmware's Tailscale with the
-# latest stable release from pkgs.tailscale.com.
+# latest stable release from pkgs.tailscale.com, and add an Update button to the
+# Tailscale page of the admin panel.
 #
 #   sh update-tailscale.sh             update, and redo it after firmware upgrades
 #   sh update-tailscale.sh check       show installed and latest versions
+#   sh update-tailscale.sh button      only add the Update button
 #   sh update-tailscale.sh uninstall   go back to the firmware's own Tailscale
 #
 # The download is checksum checked. If Tailscale does not come back online after
@@ -19,6 +21,9 @@ APP="$APP_DIR/update-tailscale.sh"
 INIT="/etc/init.d/update-tailscale"
 BOOT_LINK="/etc/rc.d/S99update-tailscale"
 KEEP_LIST="/lib/upgrade/keep.d/update-tailscale"
+
+PAGE="/www/views/gl-sdk4-ui-tailscaleview.common.js.gz"
+RPC="/usr/lib/oui-httpd/rpc/ts_update"   # what the button talks to
 
 current() { "$BIN/tailscale" version 2>/dev/null | head -n 1; }
 state() { tailscale status --json 2>/dev/null | jsonfilter -e "@.$1" 2>/dev/null; }
@@ -84,6 +89,92 @@ swap() {
     return 1
 }
 
+# Backend for the button: logged-in admins only, and it takes no input.
+add_rpc() {
+    cat >"/tmp/ts_update.$$" <<EOF
+local M = {}
+local SCRIPT = "$APP"
+local FLAG = "/tmp/update-tailscale.running"
+
+local function running()
+    local f = io.open(FLAG)
+    if f then f:close() return true end
+    return false
+end
+
+local function output(cmd)
+    local p = ngx.pipe.spawn(cmd)
+    return p:stdout_read_all() or ""
+end
+
+function M.check()
+    local out = output({"timeout", "8", "/bin/sh", SCRIPT, "check"})
+    local installed, latest = out:match("Installed: (%S+)%s+Latest: (%S+)")
+    if not installed then
+        installed = output({"timeout", "5", "$BIN/tailscale", "version"}):match("^(%S+)")
+    end
+    return { installed = installed, latest = latest, running = running() }
+end
+
+function M.update()
+    if not running() then
+        os.execute("touch " .. FLAG .. "; (export PATH=/usr/sbin:/usr/bin:/sbin:/bin; /bin/sh "
+            .. SCRIPT .. " update; rm -f " .. FLAG .. ") </dev/null >/tmp/update-tailscale.ui.log 2>&1 &")
+    end
+    return { running = true }
+end
+
+return M
+EOF
+    if cmp -s "/tmp/ts_update.$$" "$RPC"; then rm -f "/tmp/ts_update.$$"
+    else mv "/tmp/ts_update.$$" "$RPC" && chmod 644 "$RPC" && nginx -c /etc/nginx/nginx.conf -s reload >/dev/null 2>&1; fi
+}
+
+patch_page() {
+    lua - "$1" "$2" <<'LUA'
+local s = assert(io.open(arg[1], "rb")):read("*a")
+local function swap(old, new)
+    local a, b = s:find(old, 1, true)
+    if not a or s:find(old, b + 1, true) then os.exit(1) end
+    s = s:sub(1, a - 1) .. new .. s:sub(b + 1)
+end
+local function after(anchor, extra) swap(anchor, anchor .. extra) end
+
+after([==[data:()=>({]==], [==[tsu:null,tsBusy:!1,]==])
+
+after([==[computed:{...Object(s.c)(["lang","systemStatus"]),]==],
+      [==[tsNew(){const t=this.tsu;return!!(t&&t.latest&&t.installed!==t.latest)},tsText(){const t=this.tsu;return t?t.latest?t.installed===t.latest?t.installed+" (latest)":t.installed+", "+t.latest+" available":t.installed||"--":"Checking..."},]==])
+
+after([==[methods:{...Object(s.b)(["changeShowDisableMask","getSystemStatusNow"]),]==],
+      [==[tsAsk(t){return o("call",["sid","ts_update",t,{}])},tsCheck(){this.tsAsk("check").then((t=>{this.tsu=t,t.running&&!this.tsBusy&&this.tsWait()})).catch((()=>{this.tsu={}}))},tsWait(){this.tsBusy=!0;const t=()=>setTimeout((()=>{this._isDestroyed||this.tsAsk("check").then((e=>{if(this.tsu=e,e.running)return t();this.tsBusy=!1,e.latest&&e.installed===e.latest?this.$message.success("Tailscale updated to "+e.installed):this.$message.error("Tailscale was not updated, still "+e.installed)})).catch(t)}),5e3);t()},tsUpdate(){this.$alert({content:()=>this.$createElement("p","Update Tailscale to "+this.tsu.latest+"? If you are connected through Tailscale, it drops for about a minute."),title:this.$t("core.caution"),confirmText:"Update",contentType:"vnode",onConfirm:()=>{this.tsBusy=!0,this.tsAsk("update").then((()=>this.tsWait())).catch((()=>this.tsWait()))}})},]==])
+
+swap([==[created(){this.getConfig()},]==], [==[created(){this.getConfig(),this.tsCheck()},]==])
+
+-- a "Version" row under the Enable switch
+swap([==[expression:"config.enabled"}})],1)]),t.oldConfig.enabled&&t.config.enabled?[]==],
+     [==[expression:"config.enabled"}})],1)]),e("li",{staticClass:"ts-version"},[e("div",[t._v("Version")]),e("div",{staticStyle:{flex:"1","max-width":"none",display:"flex","align-items":"center","justify-content":"flex-end","flex-wrap":"wrap",gap:"12px"}},[e("span",[t._v(t._s(t.tsText))]),e("gl-button",{staticStyle:{margin:"0"},attrs:{type:"primary",size:"small",disabled:t.tsBusy||!t.tsNew},on:{click:t.tsUpdate}},[t._v(t._s(t.tsBusy?"Updating...":"Update"))])],1)]),t.oldConfig.enabled&&t.config.enabled?[]==])
+
+assert(io.open(arg[2], "wb")):write(s)
+LUA
+}
+
+add_button() {
+    [ -f "$PAGE" ] || return 0
+    add_rpc || return 1
+    tmp="$(mktemp -d)" || return 1
+    gzip -dc "$PAGE" >"$tmp/now.js"
+    # Already changed once? Start again from the untouched firmware copy.
+    if grep -q 'ts_update' "$tmp/now.js"; then gzip -dc "/rom$PAGE" >"$tmp/old.js"
+    else cp "$tmp/now.js" "$tmp/old.js"; fi
+    if ! patch_page "$tmp/old.js" "$tmp/new.js"; then
+        echo "This firmware's Tailscale page is different, no button added."
+    elif ! cmp -s "$tmp/new.js" "$tmp/now.js"; then
+        gzip -9 -c "$tmp/new.js" >"$PAGE.tmp" && chmod 644 "$PAGE.tmp" && mv "$PAGE.tmp" "$PAGE" &&
+            echo "Update button added to the Tailscale page. Reload with Ctrl+F5."
+    fi
+    rm -rf "$tmp" "$PAGE.tmp"
+}
+
 install_hook() {
     [ -f "$0" ] || { echo "Save the script to a file first."; return 1; }
     mkdir -p "$APP_DIR" || return 1
@@ -93,6 +184,7 @@ install_hook() {
 START=99
 
 boot() {
+    /bin/sh $APP button 2>&1 | logger -t update-tailscale
     # A link means a firmware upgrade put the old Tailscale back.
     [ -L $BIN/tailscale ] || return 0
     (
@@ -107,7 +199,8 @@ EOF
     chmod +x "$INIT" && ln -sf ../init.d/update-tailscale "$BOOT_LINK" || return 1
     # Files listed here survive upgrades. The leading blank line guards against
     # a neighbouring list with no final newline.
-    printf '\n%s\n%s\n%s\n%s\n' "$APP" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST"
+    printf '\n%s\n%s\n%s\n%s\n' "$APP" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST" || return 1
+    add_button
 }
 
 update() {
@@ -135,15 +228,17 @@ update() {
 
 case "${1:-update}" in
     update) update ;;
+    button) install_hook ;;
     check)
         lookup || { echo "Could not reach pkgs.tailscale.com."; exit 1; }
         echo "Installed: $(current)   Latest: $LATEST" ;;
     uninstall)
-        rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST"
+        rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST" "$RPC"
+        cp "/rom$PAGE" "$PAGE"
         rmdir "$APP_DIR" 2>/dev/null
         # /rom holds the firmware's untouched copy.
         ( trap '' HUP INT; install_from "/rom$BIN" && restart ) >"$LOG" 2>&1 </dev/null &
         wait $!
         echo "Back to the firmware's Tailscale $(current)." ;;
-    *) echo "Usage: sh $0 [check|uninstall]"; exit 2 ;;
+    *) echo "Usage: sh $0 [check|button|uninstall]"; exit 2 ;;
 esac
