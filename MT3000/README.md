@@ -32,6 +32,17 @@ Undo (removes the box and puts AdGuard's earlier settings back):
 sh /etc/adguard-sync/adguard-sync.sh uninstall
 ```
 
+## Speedtest on each connection
+Puts a Speedtest button on the Internet page for Ethernet, Repeater, Tethering and Cellular, shown only while that connection is up. It runs Ookla's official command line through that one connection and shows the numbers live. Ookla's program is downloaded from Ookla on the first test and checked against a fixed checksum; it is for personal use. A test uses real data, over 1 GB on a fast connection.
+
+```sh
+wget -qO /tmp/sw.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/speedtest-wan.sh && sh /tmp/sw.sh
+```
+Undo (removes the buttons):
+```sh
+sh /etc/speedtest-wan/speedtest-wan.sh uninstall
+```
+
 ## Update Tailscale to the latest
 Replaces the firmware's Tailscale with the latest stable release, checks the download, and goes back if it does not come online. Also adds a Version row to the Tailscale page, with an Update button when a newer release is out.
 

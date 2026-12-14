@@ -74,4 +74,4 @@ Checked on GL-MT3000 4.11.4 firmware in an emulator. Based on [Thaad-QR/glinet-r
 
 ---
 ## GL-MT3000 (Beryl AX) add-ons
-Cloudflare DDNS, AdGuard Home sync, Tailscale updates, your own WAN MAC and removing unused features, each with a one-line install and undo: [MT3000 readme](MT3000/README.md).
+Cloudflare DDNS, AdGuard Home sync, a speed test per connection, Tailscale updates, your own WAN MAC and removing unused features, each with a one-line install and undo: [MT3000 readme](MT3000/README.md).
