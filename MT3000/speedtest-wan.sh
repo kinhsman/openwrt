@@ -195,14 +195,20 @@ write_widget() {
     ".wst-body{padding:20px}",
     ".wst-dlg{width:740px!important;max-width:96vw!important}",
     ".wst-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}",
-    ".wst-nums b{display:block;font-weight:400;font-size:26px;color:var(--text-regular);font-variant-numeric:tabular-nums}",
-    ".wst-nums span{font-size:12px;color:var(--text-weak)}",
-    ".wst-where{margin:10px 0;text-align:center;font-size:13px;color:var(--text-weak);min-height:18px}",
-    ".wst-out{margin:0;min-height:270px;padding:10px 12px;border-radius:4px;background:var(--background-subtitle);color:var(--text-weak);font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-word;text-align:left}",
-    ".wst-note{margin:10px 0 0;font-size:12px;color:var(--text-weak);text-align:center}",
+    // the firmware's own dialog colours, so it matches every other window in light and dark
+    ".wst-dlg .el-dialog__header{padding:0 14px 0 20px}",
+    ".wst-dlg .el-dialog__title{color:var(--text-title)}",
+    ".wst-head{display:flex;align-items:center;justify-content:space-between;width:100%;color:var(--text-title);font-size:18px}",
+    ".wst-x{display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--text-regular);cursor:pointer}",
+    ".wst-x:hover,.wst-x:focus-visible{background:var(--background-subtitle);color:var(--text-strong)}",
+    ".wst-nums b{display:block;font-weight:400;font-size:26px;color:var(--text-strong);font-variant-numeric:tabular-nums}",
+    ".wst-nums span{font-size:12px;color:var(--text-regular)}",
+    ".wst-where{margin:10px 0;text-align:center;font-size:13px;color:var(--text-regular);min-height:18px}",
+    ".wst-out{margin:0;min-height:270px;padding:10px 12px;border-radius:4px;background:var(--background-content);color:var(--text-regular);font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-word;text-align:left}",
+    ".wst-note{margin:10px 0 0;font-size:12px;color:var(--text-regular);text-align:center}",
     ".wst-btns{display:flex;justify-content:center;padding-top:16px}",
     // last, so it wins over the rules above on a phone
-    "@media(max-width:600px){.wst-body{padding:12px}.wst-out{min-height:0;font-size:10px;padding:8px}}"
+    "@media(max-width:600px){.wst-body{padding:12px}.wst-out{min-height:0;font-size:10px;padding:8px}.wst-x{width:44px;height:44px}}"
   ].join("");
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
   var last = null, lastAt = 0, waiting = false;
@@ -281,9 +287,18 @@ write_widget() {
           on: { click: function (e) { e.stopPropagation(); vm.open = true; vm.poll(true); } }
         }, [gauge, h("span", ["Speedtest"])]),
         h("el-dialog", {
-          attrs: { visible: vm.open, title: "Speedtest: " + TITLES[kind], "custom-class": "wst-dlg", "append-to-body": true, top: "4vh" },
+          attrs: { visible: vm.open, title: "Speedtest: " + TITLES[kind], "custom-class": "wst-dlg", "append-to-body": true, top: "4vh", "show-close": false },
           on: { "update:visible": function (v) { vm.open = v; } }
         }, [
+          // our own title row, because the firmware's close icon draws as an empty box here
+          h("div", { staticClass: "wst-head", slot: "title" }, [
+            h("span", ["Speedtest: " + TITLES[kind]]),
+            h("button", { staticClass: "wst-x", attrs: { type: "button", title: "Close", "aria-label": "Close" }, on: { click: function () { vm.open = false; } } }, [
+              h("svg", { attrs: { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" } }, [
+                h("path", { attrs: { d: "M6 6l12 12M18 6L6 18" } })
+              ])
+            ])
+          ]),
           h("div", { staticClass: "wst-body" }, [
           h("div", { staticClass: "wst-nums" }, [number("Download Mbps", down), number("Upload Mbps", up), number("Ping ms", ping)]),
           h("div", { staticClass: "wst-where" }, [where]),
