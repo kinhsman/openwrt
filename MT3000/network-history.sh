@@ -303,10 +303,11 @@ write_js() {
       return xs.map(function (t) { return '<text x="' + x(t) + '" y="' + (H + 16) + '" text-anchor="middle" font-size="11" fill="currentColor">' + hhmm(t) + "</text>"; }).join("");
     }
     function line(key, y, fill) {
-      var out = "", run = [], gap = Math.max(STEPS[span] * 4, span / Math.max(20, Math.floor(pw / 3)) * 2.5);
+      var out = "", run = [], gap = Math.max(STEPS[span] * 4, 100, span / Math.max(20, Math.floor(pw / 3)) * 2.5);
       function flush() {
         if (run.length) {
           var d = run.map(function (p, i) { return (i ? "L" : "M") + x(p.t).toFixed(1) + " " + y(p[key]).toFixed(1); }).join("");
+          if (run.length === 1) d += "l0.1 0";       // a lone reading still shows as a dot
           out += fill ? d + "L" + x(run[run.length - 1].t).toFixed(1) + " " + y(0) + "L" + x(run[0].t).toFixed(1) + " " + y(0) + "Z" : d;
         }
         run = [];
@@ -347,7 +348,7 @@ write_js() {
       '<path d="' + line("a", ya, true) + '" fill="' + LINE + '" fill-opacity=".14"/>' +
       (data.length && data[0].wide ? '<path d="' + line("m", ya) + '" fill="none" stroke="' + LINE + '" stroke-opacity=".4" stroke-width="1" stroke-linejoin="round"/>' : "") +
       '<path d="' + line("g", ya) + '" fill="none" stroke="' + GATE + '" stroke-width="1.5" stroke-linejoin="round"/>' +
-      '<path d="' + line("a", ya) + '" fill="none" stroke="' + LINE + '" stroke-width="2" stroke-linejoin="round"/>' + markA + empty + labels(H1) + "</svg>" + tipA;
+      '<path d="' + line("a", ya) + '" fill="none" stroke="' + LINE + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' + markA + empty + labels(H1) + "</svg>" + tipA;
     card.querySelector(".nh-p2").innerHTML = '<svg width="' + W + '" height="' + (H2 + 22) + '">' + frame(LT, function (v) { return v + " %"; }, yl) + bars + markL + labels(H2) + "</svg>" + tipL;
     function key(color, label, value, unit, extra) {
       return '<span><i style="background:' + color + '"></i>' + label + " <b>" + (value === null || value === undefined ? "-" : (value < 10 ? value.toFixed(1) : Math.round(value))) + "</b> " + unit + (extra || "") + "</span>";
