@@ -349,6 +349,130 @@ return M
 LUA
 }
 
+# "cpu": CPU use and the busiest programs in plain words (top is hard to read)
+write_cpu() {
+    put "$APP_DIR/cpu.lua" <<'LUA'
+-- cpu [count] [-w]: how busy the router is and which programs use it. -w keeps updating.
+local limit, watch = 12, false
+for _, a in ipairs(arg) do
+    if a == "-w" then watch = true elseif tonumber(a) then limit = tonumber(a) end
+end
+
+local function read(p)
+    local f = io.open(p, "rb")
+    if not f then return nil end
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+
+local me = (read("/proc/self/stat") or ""):match("^(%d+)")
+
+local function snapshot()
+    local s = { procs = {}, cores = 0 }
+    for line in (read("/proc/stat") or ""):gmatch("[^\n]+") do
+        if line:match("^cpu%s") then
+            local v = {}
+            for n in line:gmatch("%d+") do v[#v + 1] = tonumber(n) end
+            s.total = 0
+            for i = 1, 8 do s.total = s.total + (v[i] or 0) end
+            s.idle, s.wait = v[4] or 0, v[5] or 0
+        elseif line:match("^cpu%d") then
+            s.cores = s.cores + 1
+        end
+    end
+    local ls = io.popen("ls -1 /proc 2>/dev/null")
+    for pid in ls:lines() do
+        if pid:match("^%d+$") then
+            local st = read("/proc/" .. pid .. "/stat")
+            local comm, rest
+            if st then comm, rest = st:match("^%d+ %((.*)%) (.*)$") end
+            if comm and pid ~= me then
+                local f = {}
+                for w in rest:gmatch("%S+") do f[#f + 1] = w end
+                local mem = read("/proc/" .. pid .. "/statm")
+                s.procs[pid] = {
+                    comm = comm,
+                    ticks = (tonumber(f[12]) or 0) + (tonumber(f[13]) or 0),
+                    -- memory only this program holds (workers of one program share most of theirs)
+                    rss = math.max((tonumber(mem and mem:match("^%d+ (%d+)")) or 0)
+                        - (tonumber(mem and mem:match("^%d+ %d+ (%d+)")) or 0), 0) * 4096,
+                }
+            end
+        end
+    end
+    ls:close()
+    return s
+end
+
+-- a name a person recognises: scripts show their own name, kernel threads are one line
+local function label(pid, comm)
+    local cmd = read("/proc/" .. pid .. "/cmdline") or ""
+    if cmd == "" then return "kernel tasks" end
+    if comm == "lua" or comm == "sh" or comm == "ash" or comm == "eco" or comm == "bash" then
+        local first = true
+        for arg in cmd:gmatch("([^%z]+)") do
+            if first then first = false
+            elseif arg:sub(1, 1) ~= "-" then return comm .. " " .. (arg:match("([^/]+)$") or arg) end
+        end
+    end
+    return comm
+end
+
+local function show(a, b)
+    local dt = math.max(b.total - a.total, 1)
+    local busy = 100 * (dt - (b.idle - a.idle) - (b.wait - a.wait)) / dt
+    local rows, by = {}, {}
+    for pid, p in pairs(b.procs) do
+        local name = label(pid, p.comm)
+        local r = by[name]
+        if not r then r = { name = name, n = 0, cpu = 0, rss = 0 }; by[name] = r; rows[#rows + 1] = r end
+        local before = a.procs[pid]
+        r.n = r.n + 1
+        r.cpu = r.cpu + 100 * (p.ticks - (before and before.ticks or 0)) / dt
+        r.rss = r.rss + p.rss
+    end
+    table.sort(rows, function(x, y)
+        if math.abs(x.cpu - y.cpu) > 0.05 then return x.cpu > y.cpu end
+        return x.rss > y.rss
+    end)
+
+    local mem = read("/proc/meminfo") or ""
+    local total = tonumber(mem:match("MemTotal:%s+(%d+)")) or 0
+    local avail = tonumber(mem:match("MemAvailable:%s+(%d+)")) or 0
+    local load = (read("/proc/loadavg") or ""):match("^(%S+)") or "?"
+    local up = tonumber((read("/proc/uptime") or ""):match("^(%d+)")) or 0
+    local temp = tonumber(read("/sys/class/thermal/thermal_zone0/temp") or "")
+    local t = tty and "\27[1m" or ""
+    local z = tty and "\27[0m" or ""
+
+    print(string.format("%sCPU %d%% busy%s  (%d cores, load %s)", t, math.floor(busy + 0.5), z, b.cores, load))
+    print(string.format("Memory %d of %d MB used, %d MB free", math.floor((total - avail) / 1024), math.floor(total / 1024), math.floor(avail / 1024)))
+    print(string.format("Up %dd %dh%s", math.floor(up / 86400), math.floor(up % 86400 / 3600),
+        temp and string.format(", %d C", math.floor(temp / 1000)) or ""))
+    print()
+    print(t .. " CPU%  MEM MB  PROGRAM" .. z)
+    for i = 1, math.min(limit, #rows) do
+        local r = rows[i]
+        print(string.format("%5.1f %7.1f  %s%s", r.cpu, r.rss / 1048576, r.name:sub(1, 26), r.n > 1 and (" x" .. r.n) or ""))
+    end
+end
+
+tty = os.execute("[ -t 1 ]") == 0
+local prev = snapshot()
+repeat
+    os.execute("sleep 1")
+    local now = snapshot()
+    if watch then io.write("\27[H\27[2J") end
+    show(prev, now)
+    if watch then print("\nUpdates every second. Ctrl+C to stop.") end
+    prev = now
+until not watch
+LUA
+    printf '#!/bin/sh\nexec lua %s/cpu.lua "$@"\n' "$APP_DIR" | put /usr/bin/cpu
+    chmod 755 /usr/bin/cpu
+}
+
 write_page() {
     cat >/tmp/web-terminal-page.js <<'JS'
 (function () {
@@ -646,6 +770,7 @@ install_all() {
     CHANGED=0
     write_session
     write_core
+    write_cpu
     put "$RPC" <<EOF
 return dofile("$CORE")
 EOF
@@ -684,7 +809,7 @@ case "${1:-install}" in
     uninstall)
         [ -f "$CORE" ] && lua -e "local m = dofile('$CORE')
             for id in io.popen('ls -1 $RUN_DIR 2>/dev/null'):read('*a'):gmatch('%x+') do m.close({ id = id }) end"
-        rm -f "$PAGE" "$MENU" "$RPC" "$VALIDATOR" "$BOOT_LINK" "$INIT" "$KEEP_LIST"
+        rm -f /usr/bin/cpu "$PAGE" "$MENU" "$RPC" "$VALIDATOR" "$BOOT_LINK" "$INIT" "$KEEP_LIST"
         rm -rf "$WEB_DIR" "$RUN_DIR" "$APP_DIR"
         reload_web
         echo "Removed." ;;

@@ -101,6 +101,8 @@ sh /etc/system-theme/system-theme.sh uninstall
 ## A shell window in the admin panel
 Adds System > Terminal: a real terminal in the browser, with colours, arrow keys, Ctrl+C, vi and top. It sits behind the admin login and opens nothing on the network. Every visit starts a fresh shell (as root), and it ends by itself a few minutes after you leave. Up to four shells at once. The screen is drawn by xterm.js, downloaded once from jsdelivr and checked against a fingerprint before use, so the router needs internet when you install. On a phone, a row of Esc, Tab, Ctrl+C and arrow buttons helps with the keyboard.
 
+It also adds a `cpu` command, because `top` is hard to read: `cpu` shows how busy the router is, its memory and the busiest programs in plain columns, and `cpu -w` keeps updating (Ctrl+C to stop).
+
 ```sh
 wget -qO /tmp/wt.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/web-terminal.sh && sh /tmp/wt.sh
 ```
