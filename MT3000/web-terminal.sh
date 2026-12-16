@@ -1,7 +1,7 @@
 #!/bin/sh
 # GL-MT3000 (firmware 4.x): a shell window inside the admin panel, at System > Terminal.
 # A real terminal (colours, arrow keys, vi, top, Ctrl+C), behind the admin login.
-# Each visit starts a fresh shell, and it ends by itself a minute after you leave.
+# Each visit starts a fresh shell, and it ends by itself a few minutes after you leave.
 #
 #   sh web-terminal.sh             install (redone after firmware upgrades)
 #   sh web-terminal.sh check       show what is installed and how many shells are open
@@ -70,13 +70,13 @@ me=$$
 echo "$me" >pid
 exec 3<>in
 [ -s init ] && cat init >&3
-# The page reads several times a second while it is open: a minute of silence ends
+# The page keeps reading while it is open: three minutes of silence end
 # the shell, and the leftovers are swept away half a minute after it ended.
 (
     while kill -0 "$me" 2>/dev/null; do
         sleep 10
         last="$(cat seen 2>/dev/null)"
-        [ -n "$last" ] && [ $(($(date +%s) - last)) -gt 60 ] && kill "$me"
+        [ -n "$last" ] && [ $(($(date +%s) - last)) -gt 180 ] && kill "$me"
     done
     sleep 30
     rm -rf "$dir"
@@ -244,22 +244,50 @@ function M.open(a)
     return { id = id }
 end
 
+local function out_size(dir)
+    local f = io.open(dir .. "/out", "rb")
+    if not f then return nil end
+    local n = f:seek("end")
+    f:close()
+    return n
+end
+
+-- With wait set, a read with nothing new is held open (up to 2 s) and answered the
+-- moment the shell prints. That keeps the panel quiet while nothing happens.
 function M.read(a)
     a = type(a) == "table" and a or {}
     local dir = dir_of(a.id)
-    local st = dir and state(dir)
-    local f = dir and io.open(dir .. "/out", "rb")
-    if not f then return { alive = false, data = "", pos = 0, gen = 0 } end
+    local size = dir and out_size(dir)
+    if not size then return { alive = false, data = "", pos = 0, gen = 0 } end
 
     write(dir .. "/seen", tostring(os.time()))
     local gen = tonumber(read(dir .. "/gen") or "") or 0
     local pos = tonumber(a.pos) or 0
-    if tonumber(a.gen) ~= gen or pos < 0 then pos = 0 end
-    local size = f:seek("end")
-    if pos > size then pos = 0 end
-    f:seek("set", pos)
-    local data = size > pos and f:read(math.min(CHUNK, size - pos)) or ""
-    f:close()
+    if tonumber(a.gen) ~= gen or pos < 0 or pos > size then pos = 0 end
+
+    local st = state(dir)
+    local wait = tonumber(a.wait) or 0
+    if ngx and wait > 0 and size <= pos and st ~= "gone" then
+        local stop = ngx.now() + math.min(wait, 2)
+        while ngx.now() < stop do
+            ngx.sleep(0.04)
+            size = out_size(dir) or size
+            st = state(dir)
+            if size ~= pos or st == "gone" then break end
+        end
+        write(dir .. "/seen", tostring(os.time()))
+        if size < pos then pos = 0 end
+    end
+
+    local data = ""
+    if size > pos then
+        local f = io.open(dir .. "/out", "rb")
+        if f then
+            f:seek("set", pos)
+            data = f:read(math.min(CHUNK, size - pos)) or ""
+            f:close()
+        end
+    end
     pos = pos + #data
 
     if pos >= size and size > MAX_OUT then   -- read everything and it is big: start the file over
@@ -289,7 +317,13 @@ function M.write(a)
     if type(a.data) ~= "string" or #a.data > MAX_IN * 2 then return { ok = false } end
     local bytes = b64dec(a.data)
     if #bytes > MAX_IN then return { ok = false } end
-    return feed(a, (bytes:gsub("\255", "\255\255")))
+    -- the page numbers what it sends, and sends a chunk again when no answer came
+    -- back: a number already seen is not typed twice
+    local dir, seq = dir_of(a.id), tonumber(a.seq)
+    if dir and seq and seq <= (tonumber(read(dir .. "/wseq") or "") or 0) then return { ok = true } end
+    local r = feed(a, (bytes:gsub("\255", "\255\255")))
+    if r.ok and dir and seq then write(dir .. "/wseq", tostring(seq)) end
+    return r
 end
 
 function M.resize(a)
@@ -412,6 +446,10 @@ write_page() {
       teardown: function () {
         clearTimeout(this.timer);
         clearTimeout(this.sizeTimer);
+        clearTimeout(this.rwatch);
+        clearTimeout(this.wwatch);
+        this.rtok = (this.rtok || 0) + 1;
+        this.wtok = (this.wtok || 0) + 1;
         if (this.watch) { this.watch.disconnect(); this.watch = null; }
         if (this.id) { rpc("close", { id: this.id }).catch(function () {}); this.id = null; }
         if (this.term) { this.term.dispose(); this.term = null; }
@@ -449,7 +487,7 @@ write_page() {
         vm.term = term;
         vm.fit = fit;
         vm.filter = new Filter();
-        vm.pos = 0; vm.gen = 0; vm.queue = ""; vm.fails = 0;
+        vm.pos = 0; vm.gen = 0; vm.queue = ""; vm.chunk = null; vm.seq = 0; vm.failSince = 0;
         vm.sending = false; vm.reading = false;
         if (window.ResizeObserver) { vm.watch = new ResizeObserver(function () { vm.refit(); }); vm.watch.observe(el); }
         vm.state = "Starting...";
@@ -471,32 +509,49 @@ write_page() {
       pump: function (delay) {
         var vm = this;
         clearTimeout(vm.timer);
-        vm.timer = setTimeout(function () { vm.pull(); }, delay);
+        if (delay) vm.timer = setTimeout(function () { vm.pull(); }, delay);
+        else vm.pull();   // straight away, so a hidden tab is not slowed by timers
       },
       pull: function () {
         var vm = this, term = vm.term;
         if (vm.dead || !vm.id || vm.reading) return;
+        var token = ++vm.rtok, began = Date.now();
         vm.reading = true;
-        rpc("read", { id: vm.id, pos: vm.pos, gen: vm.gen }).then(function (r) {
+        // a reply that never comes is given up on after 5 s; late replies are ignored
+        clearTimeout(vm.rwatch);
+        vm.rwatch = setTimeout(function () {
+          if (vm.reading && vm.rtok === token) { vm.reading = false; vm.pump(0); }
+        }, 5000);
+        rpc("read", { id: vm.id, pos: vm.pos, gen: vm.gen, wait: 1 }).then(function (r) {
+          if (vm.rtok !== token || vm.dead || vm.term !== term) return;
+          clearTimeout(vm.rwatch);
           vm.reading = false;
-          if (vm.dead || vm.term !== term) return;
-          vm.fails = 0;
+          vm.failSince = 0;
+          if (vm.state === "Reconnecting...") vm.state = "Connected";
           if (r.data) term.write(vm.filter.run(fromB64(r.data)));
           vm.pos = r.pos;
           vm.gen = r.gen;
           if (!r.alive && !r.data) { vm.finish("Session ended"); return; }
-          vm.pump(r.data ? 15 : document.hidden ? 1500 : 120);
+          // the router holds an empty read for about a second; if it came back at once, ease off
+          vm.pump(r.data || Date.now() - began > 400 ? 0 : 200);
         }).catch(function () {
+          if (vm.rtok !== token || vm.dead || vm.term !== term) return;
+          clearTimeout(vm.rwatch);
           vm.reading = false;
-          if (vm.dead || vm.term !== term) return;
-          vm.fails += 1;
-          if (vm.fails >= 8) vm.finish("Connection lost");
-          else vm.pump(600);
+          vm.lost();
+          vm.pump(vm.failSince ? 1000 : 300);
         });
+      },
+      lost: function () {
+        if (!this.failSince) this.failSince = Date.now();
+        if (Date.now() - this.failSince > 90000) { this.finish("Connection lost"); return; }
+        this.state = "Reconnecting...";
       },
       finish: function (why) {
         this.live = false;
         this.state = why;
+        this.rtok += 1;
+        this.wtok += 1;
         if (this.id) { rpc("close", { id: this.id }).catch(function () {}); this.id = null; }
         if (this.term) this.term.write("\r\n\x1b[2m[" + why.toLowerCase() + "]\x1b[0m\r\n");
       },
@@ -506,20 +561,35 @@ write_page() {
       },
       flush: function () {
         var vm = this;
-        if (vm.sending || !vm.queue || !vm.id || !vm.live) return;
-        var n = Math.min(vm.queue.length, 4096), code = vm.queue.charCodeAt(n - 1);
-        if (code >= 0xD800 && code < 0xDC00 && n < vm.queue.length) n += 1;   // keep a pair together
-        var chunk = vm.queue.slice(0, n);
-        vm.queue = vm.queue.slice(n);
+        if (vm.sending || !vm.id || !vm.live) return;
+        if (!vm.chunk) {   // the chunk in hand stays until the router has it
+          if (!vm.queue) return;
+          var n = Math.min(vm.queue.length, 4096), code = vm.queue.charCodeAt(n - 1);
+          if (code >= 0xD800 && code < 0xDC00 && n < vm.queue.length) n += 1;   // keep a pair together
+          vm.chunk = vm.queue.slice(0, n);
+          vm.queue = vm.queue.slice(n);
+          vm.seq += 1;
+          vm.chunkSeq = vm.seq;
+        }
+        var token = ++vm.wtok;
         vm.sending = true;
-        rpc("write", { id: vm.id, data: toB64(chunk) }).then(function (r) {
+        clearTimeout(vm.wwatch);
+        vm.wwatch = setTimeout(function () {
+          if (vm.sending && vm.wtok === token) { vm.sending = false; vm.flush(); }
+        }, 5000);
+        rpc("write", { id: vm.id, data: toB64(vm.chunk), seq: vm.chunkSeq }).then(function (r) {
+          if (vm.wtok !== token || vm.dead) return;
+          clearTimeout(vm.wwatch);
           vm.sending = false;
-          if (r && r.retry) { vm.queue = chunk + vm.queue; setTimeout(function () { vm.flush(); }, 100); return; }
-          vm.pump(10);
+          if (r && r.retry) { setTimeout(function () { vm.flush(); }, 100); return; }
+          vm.chunk = null;
+          if (!vm.reading) vm.pump(0);
           vm.flush();
         }).catch(function () {
+          if (vm.wtok !== token || vm.dead) return;
+          clearTimeout(vm.wwatch);
           vm.sending = false;
-          vm.queue = chunk + vm.queue;
+          vm.lost();
           setTimeout(function () { vm.flush(); }, 500);
         });
       },
