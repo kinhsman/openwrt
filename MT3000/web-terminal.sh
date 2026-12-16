@@ -459,9 +459,14 @@ local function show(a, b)
 end
 
 tty = os.execute("[ -t 1 ]") == 0
+-- Lua ignores Ctrl+C while it waits for a command it started, but that command
+-- stops, so a wait that did not end normally means Ctrl+C: leave.
+local function pause()
+    if os.execute("sleep 1") ~= 0 then os.exit(130) end
+end
 local prev = snapshot()
 repeat
-    os.execute("sleep 1")
+    pause()
     local now = snapshot()
     if watch then io.write("\27[H\27[2J") end
     show(prev, now)
