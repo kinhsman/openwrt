@@ -159,6 +159,16 @@ function M.get_status()
     return { up = up, last = last, now = now }
 end
 
+-- just the running test's screen, cheap enough to ask several times a second
+function M.get_live()
+    local kind = (read(RUN .. "/kind") or ""):match("%a+")
+    if not kind then return {} end
+    local lock = io.open(RUN .. "/lock")
+    if lock then lock:close() end
+    local running = lock ~= nil and read(RUN .. "/done") == nil
+    return { now = { kind = kind, running = running, text = screen(read(RUN .. "/out") or "") } }
+end
+
 function M.start(args)
     local kind = tostring(args and args.kind)
     local found = devices()
@@ -242,11 +252,23 @@ write_widget() {
       poll: function (fresh) {
         var vm = this;
         clearTimeout(vm.timer);
+        function mine() { return vm.s && vm.s.now && vm.s.now.running && vm.s.now.kind === vm.kind; }
         function next() {
           if (vm.gone) return;
-          var mine = vm.s && vm.s.now && vm.s.now.running && vm.s.now.kind === vm.kind;
-          vm.timer = setTimeout(vm.poll, vm.open && mine ? 1000 : 5000);
+          // Ookla redraws about 10 times a second, so follow it that closely
+          vm.timer = setTimeout(vm.poll, vm.open && mine() ? 120 : 5000);
         }
+        // while the window is open on a running test, ask only for the test's screen;
+        // every 5 seconds do the full check, which also notices a stuck lock
+        if (!fresh && vm.open && mine() && Date.now() - (vm.fullAt || 0) < 5000) {
+          rpc("get_live").then(function (l) {
+            if (!l.now) return;
+            vm.s = { up: vm.s.up, last: vm.s.last, now: l.now };
+            if (!l.now.running) { vm.fullAt = 0; return status(true).then(function (s) { vm.s = s; }); }
+          }).then(next, next);
+          return;
+        }
+        vm.fullAt = Date.now();
         status(fresh).then(function (s) { vm.s = s; next(); }).catch(next);
       },
       start: function () {
