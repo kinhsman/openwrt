@@ -43,6 +43,17 @@ Undo (removes the chart and stops the recording):
 sh /etc/live-traffic/live-traffic.sh uninstall
 ```
 
+## History chart on the Network Quality page
+Adds a History card to the Network Quality page: latency and packet loss to the address that page checks (the "Internet reachability target"), for the last hour, 6 hours or day, with the WAN gateway latency as a second line. It sends no pings of its own. The Network Quality service already pings that address every second; this only writes down its answer twice a minute. The router keeps about a day of it in memory (roughly 100 KB, no flash wear), so the chart is already full when the page opens, on any device; it starts empty after a reboot. If you change the target on the page, the chart starts a fresh history for the new address.
+
+```sh
+wget -qO /tmp/nh.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/network-history.sh && sh /tmp/nh.sh
+```
+Undo (removes the chart and stops the recording):
+```sh
+sh /etc/network-history/network-history.sh uninstall
+```
+
 ## Speedtest on each connection
 Puts a Speedtest button on the Internet page for Ethernet, Repeater, Tethering and Cellular, shown only while that connection is up. It runs Ookla's official command line through that one connection and shows the numbers live in a dark window styled like Ookla's own page (a dial, download and upload tiles, ping, your provider and the test server). Ookla's program is downloaded from Ookla on the first test and checked against a fixed checksum; it is for personal use. A test uses real data, over 1 GB on a fast connection.
 
