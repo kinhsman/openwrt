@@ -208,30 +208,30 @@ write_widget() {
     // the window is always dark, like Ookla's own page
     // thin digits: Oswald ExtraLight (SIL Open Font License) cut down to 0-9 . and -
     '@font-face{font-family:WstDigits;font-weight:200;src:url(data:font/woff2;base64,d09GMgABAAAAAASwAA8AAAAAB+QAAARYAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGyAcKgZgP1NUQVQqAEARCAqIfIdIATYCJAM0CxwABCAFWAcgDAcbEAYABp6H77Q/d2aqSSVlN23ADVRxAX49G8XXAxn/n3vHtbGo8zkaSzDxRN65jbFsjIUf9YNHa9HYxwNJJRBMdS4kA9RrmaUdw8NTEECnmFLE4fIPk4gGEIvhrBxlLfUo3FK3rd63g3wmj/manMjfxIFyijIO+GIuMkunTOFMhaN2rD+4j6dowajd/P8HENcih3mMYlMbTylHRRASESAbAYpRDm7ctO+2KuoivASWAZUNLWK5RjMv3iWMTCvG+tMttMdvjr2NEA9AMgYEicVIAyAFgEIgE+QQyL+Np9n3h/cp06uid8vMTCszGdTa6oyE8vTU6nRNW33K0pKoRy8vG05dXEQ5amFh9NR3l1GVpTf0U15bWG/xbUPceTc9dF22XPjgo7cWGeINMnWnxiksWL4cXTK4GNXm8RRGso6J4aijuHzx9TX3q+zk6CmnXMFTTzWrtLQwfNRRHT3juP71HDNSRJcpg2ZAZ9KgZiPDxXsTVU15qVlXU9CVW99UkyMm6xRIjm0aLy3AjTDOhVLwZJ97KJusPXPJksIhPcmzTz5a90Js1xQ81z/8uFbwZrb3vtcWLDL1IBbRTxnWDO6jy7ScNSvnLegw64s6JxfjefJg8/XFwJgYEN0bGSjb6lzjqtgcNbk9UVOcdK1xorQy7q3vPitvuG9vX1C9srvryvxXap99Fjd8dNrv7d/sbn02Lf//u1sb6a3/cOT4Jk9hqNM9GDIZX8+NaCnd6b66NcPt9vGJrfPtJcMtwePfNTe08J0+4G2rGF6R1ikpSmqe1dpY+0RlyBMxbnAjOdJm/7B7RXTS0T3msFpthCRJ6UwxVgyHWu2Dge7qif5p61zS+b6qEZetZkPESOdff3f9+N8gsx2zf/3e8Mw9/JBo8rZUTju6jXmeaFP7dO6sb6Rwdn1D2eXHN11W2/rPyvh3O4wuY/muYXv2mmaLrZS/dEuwr3p7ZLWnekOw12zy1VWHBiVDuib67IPVt1f6nLeavCVNNn9L2ZYZX/XmcJ+9uemK0vCqQObUIWN+yTk3XhgqHj+G/df9F988UKQfm8ZfuiPcV7XWZsrzbXuwbs46N9RfPhnsttv9PeVTxqhlOlz34HS+z2SrWhvuszXWX10WtPcXhM789dc7C0L99vLg3XVXfDyZ5+2IDnjNlgFvtCPXe4SYbgrU1UQGJL0+xlUzU2L8raOk1+ZrKd8qq9kU/QJLoK9qW3S1u3Kjr9d+fNs3/14YLhpb09h4d2nYFciYOgnbppWbqP2h+Y1mABBAK5zV7rjs1rk002+JqvolwOLXV60H+MJzKJns2G/yvNoFxKMorf+koLKDIaUWKNu5UlZ/AJMSh0u8dMpX9MpnOOQ7+uU9XPIjLjmGbPkFq/yGlbuxSRF1CJDCICoAQpun0oiKaEkopMK7jkAyqZsJ2RQSZT0b2c82VrOHsenaPCc3sQ8nh9iHK1bjj6g4c7HL6KT7IYkdf5d2OgAA) format("woff2")}',
-    ".wst-dlg{width:720px!important;max-width:96vw!important;background:#121212!important;border-radius:14px!important;overflow:hidden;color:#f2f2f4}",
+    ".wst-dlg{width:520px!important;max-width:96vw!important;background:#121212!important;border-radius:14px!important;overflow:hidden;color:#f2f2f4}",
     ".wst-dlg .el-dialog__header{padding:10px 12px 0 22px;background:transparent!important;border:0!important}",
     ".wst-dlg .el-dialog__body{padding:0!important;background:transparent!important;color:#f2f2f4!important}",
     ".wst-head{display:flex;align-items:center;justify-content:space-between;width:100%;color:#9a9aa5;font-size:16px}",
     ".wst-head .wst-sub{color:#6e6e78;font-size:13px}",
     ".wst-x{display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:#9a9aa5;cursor:pointer}",
     ".wst-x:hover,.wst-x:focus-visible{background:#26262c;color:#fff}",
-    ".wst-body{position:relative;padding:14px 26px 36px}",
-    ".wst-tiles{display:grid;grid-template-columns:repeat(2,250px);justify-content:center;gap:30px}",
-    ".wst-tile{display:flex;flex-direction:column;min-height:172px;padding:16px 20px 14px;border:1px solid #484850;border-radius:24px;text-align:right}",
-    ".wst-tile .wst-lab{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:600;color:#dcdce0}",
-    ".wst-num{display:block;margin-top:auto;font-family:WstDigits,'Arial Narrow',sans-serif;font-size:80px;line-height:1;font-weight:200;color:#e6e6ea}",
-    ".wst-unit{margin-top:6px;font-size:19px;font-weight:600;color:#8c8c94}",
-    ".wst-ping{display:flex;align-items:center;justify-content:center;gap:46px;margin:22px 0 0;font-size:20px;color:#a4a4ac}",
-    ".wst-ping span{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:600;color:#e6e6ea}",
-    ".wst-gauge{display:block;width:100%;max-width:330px;margin:36px auto 8px}",
+    ".wst-body{position:relative;padding:10px 22px 34px}",
+    ".wst-tiles{display:grid;grid-template-columns:repeat(2,170px);justify-content:center;gap:18px}",
+    ".wst-tile{display:flex;flex-direction:column;min-height:120px;padding:10px 14px 9px;border:1px solid #484850;border-radius:18px;text-align:right;white-space:nowrap}",
+    ".wst-tile .wst-lab{display:flex;align-items:center;gap:7px;font-size:17px;font-weight:600;color:#dcdce0}",
+    ".wst-num{display:block;margin-top:auto;font-family:WstDigits,'Arial Narrow',sans-serif;font-size:46px;line-height:1;font-weight:200;color:#e6e6ea}",
+    ".wst-unit{margin-top:4px;font-size:14px;font-weight:600;color:#8c8c94}",
+    ".wst-ping{display:flex;align-items:center;justify-content:center;gap:30px;margin:14px 0 0;font-size:15px;color:#a4a4ac}",
+    ".wst-ping span{display:flex;align-items:center;gap:6px;font-size:17px;font-weight:600;color:#e6e6ea}",
+    ".wst-gauge{display:block;width:100%;max-width:300px;margin:60px auto 6px}",
     ".wst-gauge text{font-family:inherit}",
     ".wst-gauge .wst-big{font-family:WstDigits,'Arial Narrow',sans-serif}",
     ".wst-needle{transition:transform .12s linear}",
     ".wst-fill{transition:stroke-dasharray .12s linear}",
-    ".wst-foot{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:10px}",
-    ".wst-who{display:flex;align-items:center;gap:14px;min-width:0}",
-    ".wst-who b{display:block;font-size:27px;font-weight:300;letter-spacing:.3px;color:#f2f2f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-    ".wst-who small{display:block;font-size:19px;font-weight:300;color:#8a8a93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".wst-foot{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:26px}",
+    ".wst-who{display:flex;align-items:center;gap:10px;min-width:0}",
+    ".wst-who b{display:block;font-size:21px;font-weight:300;letter-spacing:.3px;color:#f2f2f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".wst-who small{display:block;font-size:15px;font-weight:300;color:#8a8a93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".wst-who>div{min-width:0}",
     ".wst-who.wst-l>div{text-align:right}",
     ".wst-who.wst-l{justify-content:flex-end}",
@@ -245,9 +245,9 @@ write_widget() {
     ".wst-link{border:0;background:none;color:#8a8a93;font-size:13px;cursor:pointer;text-decoration:underline}",
     ".wst-out{margin:12px 0 0;max-height:260px;overflow:auto;padding:10px 12px;border-radius:8px;background:#1b1b20;color:#b8b8c2;font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-word;text-align:left}",
     // last, so it wins over the rules above on a phone
-    "@media(max-width:600px){.wst-body{padding:6px 12px 28px}.wst-tiles{grid-template-columns:1fr 1fr;gap:10px}.wst-tile{min-height:120px;padding:10px 12px 8px;border-radius:18px}",
-    ".wst-tile .wst-lab{font-size:16px;gap:7px}.wst-num{font-size:56px}.wst-unit{font-size:14px;margin-top:2px}.wst-ping{gap:16px;font-size:14px;margin-top:14px}.wst-ping span{font-size:16px;gap:5px}",
-    ".wst-gauge{max-width:300px;margin:24px auto 4px}.wst-foot{gap:8px}.wst-who{gap:8px}.wst-who b{font-size:19px}.wst-who small{font-size:14px}.wst-x{width:44px;height:44px}.wst-out{font-size:10px}}"
+    "@media(max-width:600px){.wst-body{padding:6px 12px 28px}.wst-tiles{grid-template-columns:1fr 1fr;gap:10px}.wst-tile{min-height:104px;padding:8px 10px 7px;border-radius:16px}",
+    ".wst-tile .wst-lab{font-size:15px;gap:6px}.wst-num{font-size:44px}.wst-unit{font-size:13px;margin-top:2px}.wst-ping{gap:16px;font-size:13px;margin-top:12px}.wst-ping span{font-size:15px;gap:5px}",
+    ".wst-gauge{max-width:280px;margin:40px auto 4px}.wst-foot{gap:8px;margin-top:20px}.wst-who{gap:8px}.wst-who b{font-size:18px}.wst-who small{font-size:13px}.wst-x{width:44px;height:44px}.wst-out{font-size:10px}}"
   ].join("");
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
   var last = null, lastAt = 0, waiting = false;
@@ -381,12 +381,12 @@ write_widget() {
         // the icon lights up once its part has started
         var lit = value !== null || phase === which;
         return h("div", { staticClass: "wst-tile" }, [
-          h("div", { staticClass: "wst-lab" }, [icon(h, which, 26, 0, !lit), label]),
+          h("div", { staticClass: "wst-lab" }, [icon(h, which, 20, 0, !lit), label]),
           h("span", { staticClass: "wst-num" }, [value === null ? "--" : value]),
           h("span", { staticClass: "wst-unit" }, ["Mbps"])
         ]);
       }
-      function lat(which, v) { return h("span", [icon(h, which, 26), v === null ? "--" : String(Math.round(+v))]); }
+      function lat(which, v) { return h("span", [icon(h, which, 20), v === null ? "--" : String(Math.round(+v))]); }
       var gid = "wstg-" + kind, R = 165, CX = 200, CY = 190;
       function pt(deg, r) { var t = deg * Math.PI / 180; return [CX + r * Math.cos(t), CY + r * Math.sin(t)]; }
       var a0 = pt(135, R), a1 = pt(45, R);
