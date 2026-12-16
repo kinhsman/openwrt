@@ -176,7 +176,7 @@ write_js() {
     return Math.ceil(v / 1000) * 1000;
   }
   var LAT_STEPS = [10, 20, 40, 60, 100, 150, 200, 300, 500, 1000, 2000, 5000];
-  // the loss scale is stretched at the low end, so a 0.3% blip is still visible
+  // the loss scale is stretched at the low end (see yl), so a 0.3% blip is still visible
   var LT = [0, 1, 5, 25, 100];
 
   function build() {
@@ -288,12 +288,8 @@ write_js() {
     data.forEach(function (d) { shown = Math.max(shown, d.m || d.a || 0, d.g || 0); });
     var topA = nice(Math.max(1, shown) * 1.15, LAT_STEPS);
     function ya(v) { return 8 + (H1 - 8) * (1 - v / topA); }
-    function yl(v) {
-      v = Math.max(0, Math.min(100, v));
-      var i = 0;
-      while (i < 3 && v > LT[i + 1]) i++;
-      return 8 + (H2 - 8) * (1 - (i + (v - LT[i]) / (LT[i + 1] - LT[i])) / 4);
-    }
+    // a log-like scale (ln(1 + 10 v)), so 1% sits a third of the way up and 100% at the top
+    function yl(v) { return 8 + (H2 - 8) * (1 - Math.log(1 + 10 * Math.max(0, Math.min(100, v))) / Math.log(1001)); }
     var xs = ticks(t0, t1, pw);
     function frame(list, name, y) {
       var g = list.map(function (v) {
