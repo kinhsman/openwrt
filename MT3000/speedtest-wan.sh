@@ -62,6 +62,9 @@ run_test() {
             after="$(bytes "$1")"
             # proof of which connection carried it
             echo
+            # the address this connection shows to the internet (Cloudflare's own check)
+            ip="$(curl -s -m 6 --interface "$1" https://1.1.1.1/cdn-cgi/trace 2>/dev/null | sed -n 's/^ip=//p')"
+            case "$ip" in *[!0-9a-fA-F.:]*|"") ;; *) echo "Public IP: $ip" ;; esac
             echo "Line check: $1 carried $(awk -v a="$after" -v b="$before" 'BEGIN {printf "%.0f", (a - b) / 1000000}') MB"
             [ "$rc" = 143 ] && echo "[error] The test took too long and was stopped."
         fi
@@ -202,23 +205,47 @@ write_widget() {
     ".wst-open:hover,.wst-open:focus-visible{background:rgba(82,114,247,.12)}",
     "@media(max-width:600px){.wst-open{right:56px;width:30px;padding:0;justify-content:center}.wst-open span{display:none}}",
     ".small-card .wst-open{right:56px;width:30px;padding:0;justify-content:center}.small-card .wst-open span{display:none}",
-    ".wst-body{padding:20px}",
-    ".wst-dlg{width:740px!important;max-width:96vw!important}",
-    ".wst-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}",
-    // the firmware's own dialog colours, so it matches every other window in light and dark
-    ".wst-dlg .el-dialog__header{padding:0 14px 0 20px}",
-    ".wst-dlg .el-dialog__title{color:var(--text-title)}",
-    ".wst-head{display:flex;align-items:center;justify-content:space-between;width:100%;color:var(--text-title);font-size:18px}",
-    ".wst-x{display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--text-regular);cursor:pointer}",
-    ".wst-x:hover,.wst-x:focus-visible{background:var(--background-subtitle);color:var(--text-strong)}",
-    ".wst-nums b{display:block;font-weight:400;font-size:26px;color:var(--text-strong);font-variant-numeric:tabular-nums}",
-    ".wst-nums span{font-size:12px;color:var(--text-regular)}",
-    ".wst-where{margin:10px 0;text-align:center;font-size:13px;color:var(--text-regular);min-height:18px}",
-    ".wst-out{margin:0;min-height:270px;padding:10px 12px;border-radius:4px;background:var(--background-content);color:var(--text-regular);font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-word;text-align:left}",
-    ".wst-note{margin:10px 0 0;font-size:12px;color:var(--text-regular);text-align:center}",
-    ".wst-btns{display:flex;justify-content:center;padding-top:16px}",
+    // the window is always dark, like Ookla's own page
+    ".wst-dlg{width:700px!important;max-width:96vw!important;background:#121212!important;border-radius:14px!important;overflow:hidden;color:#f2f2f4}",
+    ".wst-dlg .el-dialog__header{padding:10px 12px 0 22px;background:transparent!important;border:0!important}",
+    ".wst-dlg .el-dialog__body{padding:0!important;background:transparent!important;color:#f2f2f4!important}",
+    ".wst-head{display:flex;align-items:center;justify-content:space-between;width:100%;color:#9a9aa5;font-size:14px}",
+    ".wst-head{font-size:16px}.wst-head .wst-sub{color:#6e6e78;font-size:13px}",
+    ".wst-x{display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:#9a9aa5;cursor:pointer}",
+    ".wst-x:hover,.wst-x:focus-visible{background:#26262c;color:#fff}",
+    ".wst-body{position:relative;padding:6px 26px 30px}",
+    ".wst-tiles{display:grid;grid-template-columns:1fr 1fr;gap:16px}",
+    ".wst-tile{padding:12px 16px 10px;border:1px solid #3c3c42;border-radius:20px;text-align:right}",
+    ".wst-tile .wst-lab{display:flex;align-items:center;gap:8px;font-size:19px;color:#d4d4da}",
+    ".wst-num{display:block;font-size:58px;line-height:1.1;font-weight:200;font-stretch:condensed;color:#f2f2f4;font-variant-numeric:tabular-nums;letter-spacing:-1px}",
+    ".wst-unit{font-size:15px;color:#8a8a93}",
+    ".wst-ping{display:flex;align-items:center;justify-content:center;gap:22px;margin:14px 0 0;font-size:17px;color:#9a9aa5}",
+    ".wst-ping span{display:flex;align-items:center;gap:6px;color:#e6e6ea;font-weight:600}",
+    ".wst-gauge{display:block;width:100%;max-width:400px;margin:0 auto}",
+    ".wst-gauge text{font-family:inherit}",
+    ".wst-needle{transition:transform .12s linear}",
+    ".wst-fill{transition:stroke-dasharray .12s linear}",
+    ".wst-foot{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:4px}",
+    ".wst-who{display:flex;align-items:center;gap:14px;min-width:0}",
+    ".wst-who.wst-r{flex-direction:row-reverse;justify-content:flex-end}",
+    ".wst-who b{display:block;font-size:24px;font-weight:300;color:#f2f2f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".wst-who small{display:block;font-size:17px;color:#8a8a93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".wst-who>div{min-width:0}",
+    ".wst-who.wst-l>div{text-align:right}",
+    ".wst-who.wst-l{justify-content:flex-end}",
+    ".wst-bar{position:absolute;left:0;bottom:0;height:3px;background:#a855f7;transition:width .3s linear,opacity .4s}",
+    ".wst-msg{margin:14px 0 0;text-align:center;font-size:13px;color:#8a8a93;min-height:18px}",
+    ".wst-msg.wst-err{color:#ff7a7a}",
+    ".wst-btns{display:flex;justify-content:center;gap:14px;align-items:center;padding-top:10px}",
+    ".wst-go{min-width:150px;height:40px;padding:0 24px;border:0;border-radius:20px;background:#7c4dff;color:#fff;font-size:15px;cursor:pointer}",
+    ".wst-go:hover:not(:disabled){background:#8f66ff}",
+    ".wst-go:disabled{background:#2a2a31;color:#7a7a84;cursor:default}",
+    ".wst-link{border:0;background:none;color:#8a8a93;font-size:13px;cursor:pointer;text-decoration:underline}",
+    ".wst-out{margin:12px 0 0;max-height:260px;overflow:auto;padding:10px 12px;border-radius:8px;background:#1b1b20;color:#b8b8c2;font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-word;text-align:left}",
     // last, so it wins over the rules above on a phone
-    "@media(max-width:600px){.wst-body{padding:12px}.wst-out{min-height:0;font-size:10px;padding:8px}.wst-x{width:44px;height:44px}}"
+    "@media(max-width:600px){.wst-body{padding:4px 12px 26px}.wst-tiles{gap:10px}.wst-tile{padding:8px 12px 6px;border-radius:16px}",
+    ".wst-tile .wst-lab{font-size:15px}.wst-num{font-size:38px}.wst-unit{font-size:12px}.wst-ping{gap:12px;font-size:14px}",
+    ".wst-foot{gap:8px}.wst-who{gap:8px}.wst-who b{font-size:17px}.wst-who small{font-size:13px}.wst-x{width:44px;height:44px}.wst-out{font-size:10px}}"
   ].join("");
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
   var last = null, lastAt = 0, waiting = false;
@@ -240,6 +267,52 @@ write_widget() {
   function pick(text, re) { var m = re.exec(text || ""); return m ? m[1] : null; }
   function ago(s) {
     return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " hours ago" : Math.round(s / 86400) + " days ago";
+  }
+
+  var STOPS = [0, 5, 10, 50, 100, 250, 500, 750, 1000];
+  // 0..270 degrees along the dial, the same uneven scale Ookla uses
+  function sweep(v) {
+    v = Math.max(0, Math.min(1000, v || 0));
+    for (var i = 1; i < STOPS.length; i++)
+      if (v <= STOPS[i]) return (i - 1 + (v - STOPS[i - 1]) / (STOPS[i] - STOPS[i - 1])) * 33.75;
+    return 270;
+  }
+  // the test's screen as numbers
+  function parse(text) {
+    var o = { idle: null, down: null, up: null, dl: null, ul: null, pd: null, pu: null, done: false }, sec = "";
+    String(text || "").split("\n").forEach(function (l) {
+      var m;
+      if ((m = /Idle Latency:\s*([\d.]+) ms/.exec(l))) o.idle = m[1];
+      if ((m = /^\s*(Download|Upload):\s*([\d.]+) Mbps(.*)$/.exec(l))) {
+        sec = m[1] === "Download" ? "d" : "u";
+        o[sec === "d" ? "down" : "up"] = m[2];
+        var pct = /\]\s*(\d+)%/.exec(m[3]), lat = /latency:\s*([\d.]+) ms/.exec(m[3]);
+        if (pct) o[sec === "d" ? "pd" : "pu"] = +pct[1];
+        if (lat) o[sec === "d" ? "dl" : "ul"] = lat[1];
+        if (sec === "u" && /data used/.test(m[3])) o.done = true;
+      } else if (sec && (m = /^\s+([\d.]+) ms\s+\(jitter/.exec(l))) {
+        o[sec === "d" ? "dl" : "ul"] = m[1];
+      }
+    });
+    return o;
+  }
+  var COLOR = { d: "#12c2b5", u: "#a65cf0", p: "#d9b320", g: "#9a9aa5" };
+  function svgNode(h, w, kids) {
+    return h("svg", { attrs: { width: w, height: w, viewBox: "0 0 24 24", fill: "none", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" } }, kids);
+  }
+  // a ringed icon: down and up arrows, ping, person, server
+  function icon(h, name, w) {
+    var c = COLOR[name] || COLOR.g, ring = h("circle", { attrs: { cx: 12, cy: 12, r: 10.5, stroke: c } });
+    function p(d) { return h("path", { attrs: { d: d, stroke: c } }); }
+    var shapes = {
+      d: [p("M12 7v10M8 13l4 4 4-4")],
+      u: [p("M12 17V7M8 11l4-4 4 4")],
+      p: [p("M7.5 9.5h9M13.5 6.5l3 3-3 3M16.5 14.5h-9M10.5 11.5l-3 3 3 3")],
+      person: [h("circle", { attrs: { cx: 12, cy: 9.5, r: 3, stroke: c } }), p("M6.5 18c.8-3 3-4.2 5.5-4.2s4.7 1.2 5.5 4.2")],
+      server: [p("M8 8.5h8M8 12h8M8 15.5h8"), p("M6.5 6.5h11v3h-11zM6.5 10h11v3h-11zM6.5 13.5h11v3h-11z")]
+    };
+    var key = name === "person" || name === "server" ? name : name;
+    return svgNode(h, w, [ring].concat(shapes[key] || []));
   }
 
   return {
@@ -291,30 +364,75 @@ write_widget() {
       var kept = s.last && s.last[kind];
       var text = now ? now.text : kept ? kept.text : "";
       var error = !running && pick(text, /\[error\]\s*(.+)/);
-      var down = pick(text, /Download:\s*([\d.]+) Mbps/), up = pick(text, /Upload:\s*([\d.]+) Mbps/);
-      var ping = pick(text, /(?:Idle )?Latency:\s*([\d.]+) ms/);
+      var P = parse(text);
+      var phase = running ? (P.up !== null ? "u" : P.down !== null ? "d" : "i") : "";
       var server = pick(text, /Server:\s*(.+?)(?:\s*\(id: ?\d+\))?\s*\n/), isp = pick(text, /ISP:\s*(.+)/);
-      var where = error || (server ? server + (isp ? " · " + isp : "") : running ? "Starting..." : "No test yet.");
-      if (!running && !error && kept && server) where += " · " + (now ? "just now" : ago(kept.age));
-      function number(label, value) {
-        return h("div", [h("b", [value || "–"]), h("span", [label])]);
+      var ip = pick(text, /Public IP:\s*(\S+)/);
+      var cut = server ? server.indexOf(" - ") : -1;
+      var sname = server ? (cut > 0 ? server.slice(0, cut) : server) : "", scity = cut > 0 ? server.slice(cut + 3) : "";
+      var live = phase === "d" ? P.down : phase === "u" ? P.up : null;
+      var progress = !running ? 0 : phase === "i" ? 3 : phase === "d" ? 5 + 0.45 * (P.pd || 0) : 50 + 0.5 * (P.pu || 0);
+      var ang = 135 + sweep(live === null ? 0 : +live);
+      var msg = error || (running && phase === "i" ? "Finding the nearest server..." : !running && !server && !error ? "No test yet." : "");
+      if (!running && !error && kept && server) msg = "Last test " + (now ? "just now" : ago(kept.age));
+      function tile(which, label, value) {
+        return h("div", { staticClass: "wst-tile" }, [
+          h("div", { staticClass: "wst-lab" }, [icon(h, which, 22), label]),
+          h("span", { staticClass: "wst-num" }, [value === null ? "--" : value]),
+          h("span", { staticClass: "wst-unit" }, ["Mbps"])
+        ]);
       }
-      var gauge = h("svg", { attrs: { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" } }, [
+      function lat(which, v) { return h("span", [icon(h, which, 22), v === null ? "--" : v]); }
+      var gid = "wstg-" + kind, R = 165, CX = 200, CY = 190;
+      function pt(deg, r) { var t = deg * Math.PI / 180; return [CX + r * Math.cos(t), CY + r * Math.sin(t)]; }
+      var a0 = pt(135, R), a1 = pt(45, R);
+      var arc = "M" + a0[0].toFixed(1) + " " + a0[1].toFixed(1) + "A" + R + " " + R + " 0 1 1 " + a1[0].toFixed(1) + " " + a1[1].toFixed(1);
+      var labels = STOPS.map(function (v, i) {
+        var q = pt(135 + i * 33.75, 125);
+        return h("text", {
+          attrs: { x: q[0].toFixed(1), y: q[1].toFixed(1), "text-anchor": "middle", "dominant-baseline": "central", "font-size": 19, "font-weight": 700, fill: live !== null && +live >= v ? "#ffffff" : "#55555e" }
+        }, [String(v)]);
+      });
+      var gauge = h("svg", { staticClass: "wst-gauge", attrs: { viewBox: "0 0 400 350", role: "img", "aria-label": "Speed dial" } }, [
+        h("defs", [
+          h("linearGradient", { attrs: { id: gid, gradientUnits: "userSpaceOnUse", x1: 0, y1: 330, x2: 0, y2: 30 } }, [
+            h("stop", { attrs: { offset: "0", "stop-color": "#6a4bd2" } }), h("stop", { attrs: { offset: "0.55", "stop-color": "#c866f0" } }), h("stop", { attrs: { offset: "1", "stop-color": "#f77bc4" } })
+          ]),
+          h("radialGradient", { attrs: { id: gid + "d", cx: 200, cy: 190, r: 150, gradientUnits: "userSpaceOnUse" } }, [
+            h("stop", { attrs: { offset: "0.55", "stop-color": "#0d0d0d" } }), h("stop", { attrs: { offset: "1", "stop-color": "#2b1c30" } })
+          ]),
+          h("linearGradient", { attrs: { id: gid + "n", x1: 0, y1: 0, x2: 1, y2: 0 } }, [
+            h("stop", { attrs: { offset: "0", "stop-color": "#e8e8ec", "stop-opacity": 0 } }), h("stop", { attrs: { offset: "1", "stop-color": "#e8e8ec", "stop-opacity": 0.95 } })
+          ])
+        ]),
+        h("circle", { attrs: { cx: CX, cy: CY, r: 150, fill: "url(#" + gid + "d)" } }),
+        h("path", { attrs: { d: arc, fill: "none", stroke: "#23232f", "stroke-width": 30 } }),
+        h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 30, pathLength: 270, "stroke-dasharray": sweep(live === null ? 0 : +live).toFixed(2) + " 400" } }),
+        h("g", labels),
+        h("g", { staticClass: "wst-needle", style: { transform: "translate(" + CX + "px," + CY + "px) rotate(" + ang.toFixed(2) + "deg)" } }, [
+          h("polygon", { attrs: { points: "0,0 108,-9 108,9", fill: "url(#" + gid + "n)" } })
+        ]),
+        h("text", { attrs: { x: 200, y: 298, "text-anchor": "middle", "font-size": 40, "font-weight": 200, fill: "#f2f2f4" } }, [live === null ? "--" : (+live).toFixed(2)]),
+        h("g", { attrs: { transform: "translate(150 318)" } }, [icon(h, phase === "u" ? "u" : phase === "d" ? "d" : "g", 22)]),
+        h("text", { attrs: { x: 180, y: 335, "font-size": 20, fill: "#7d7d88" } }, ["Mbps"])
+      ]);
+      var gaugeIcon = h("svg", { attrs: { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" } }, [
         h("path", { attrs: { d: "M4 18a9 9 0 1 1 16 0" } }), h("path", { attrs: { d: "M12 14l4-4" } })
       ]);
+      var details = vm.details && text ? h("pre", { staticClass: "wst-out" }, [text]) : null;
       return h("div", [
         h("style", [CSS]),
         h("button", {
           staticClass: "wst-open", attrs: { type: "button", title: "Speedtest", "aria-label": "Speedtest " + TITLES[kind] },
           on: { click: function (e) { e.stopPropagation(); vm.open = true; vm.poll(true); } }
-        }, [gauge, h("span", ["Speedtest"])]),
+        }, [gaugeIcon, h("span", ["Speedtest"])]),
         h("el-dialog", {
-          attrs: { visible: vm.open, title: "Speedtest: " + TITLES[kind], "custom-class": "wst-dlg", "append-to-body": true, top: "4vh", "show-close": false },
+          attrs: { visible: vm.open, title: "Speedtest by Ookla", "custom-class": "wst-dlg", "append-to-body": true, top: "4vh", "show-close": false },
           on: { "update:visible": function (v) { vm.open = v; } }
         }, [
           // our own title row, because the firmware's close icon draws as an empty box here
           h("div", { staticClass: "wst-head", slot: "title" }, [
-            h("span", ["Speedtest: " + TITLES[kind]]),
+            h("span", ["Speedtest by Ookla", h("span", { staticClass: "wst-sub" }, [" \u00b7 " + TITLES[kind]])]),
             h("button", { staticClass: "wst-x", attrs: { type: "button", title: "Close", "aria-label": "Close" }, on: { click: function () { vm.open = false; } } }, [
               h("svg", { attrs: { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" } }, [
                 h("path", { attrs: { d: "M6 6l12 12M18 6L6 18" } })
@@ -322,15 +440,32 @@ write_widget() {
             ])
           ]),
           h("div", { staticClass: "wst-body" }, [
-          h("div", { staticClass: "wst-nums" }, [number("Download Mbps", down), number("Upload Mbps", up), number("Ping ms", ping)]),
-          h("div", { staticClass: "wst-where" }, [where]),
-          h("pre", { staticClass: "wst-out" }, [text || "Ookla's own text shows here while the test runs."]),
-          h("p", { staticClass: "wst-note" }, ["A test uses real data, over 1 GB on a fast connection."]),
-          h("div", { staticClass: "wst-btns" }, [
-            h("gl-button", {
-              staticClass: "btn-item", attrs: { type: "primary", disabled: running || other }, on: { click: vm.start }
-            }, [running ? "Testing..." : other ? "Another test is running" : text ? "Test again" : "Start test"])
-          ])
+            h("div", { staticClass: "wst-tiles" }, [
+              tile("d", "Download", phase !== "d" ? P.down : null),
+              tile("u", "Upload", phase !== "u" ? P.up : null)
+            ]),
+            h("div", { staticClass: "wst-ping" }, ["Ping ms", lat("p", P.idle), lat("d", P.dl), lat("u", P.ul)]),
+            gauge,
+            h("div", { staticClass: "wst-foot" }, [
+              h("div", { staticClass: "wst-who wst-l" }, [
+                h("div", [h("b", [isp || "--"]), h("small", [ip || ""])]),
+                icon(h, "person", 46)
+              ]),
+              h("div", { staticClass: "wst-who" }, [
+                icon(h, "server", 46),
+                h("div", [h("b", [sname || "--"]), h("small", [scity])])
+              ])
+            ]),
+            h("p", { staticClass: "wst-msg" + (error ? " wst-err" : "") }, [msg]),
+            h("div", { staticClass: "wst-btns" }, [
+              h("button", {
+                staticClass: "wst-go", attrs: { type: "button", disabled: running || other }, on: { click: vm.start }
+              }, [running ? "Testing..." : other ? "Another test is running" : text ? "Test again" : "Start test"]),
+              text ? h("button", { staticClass: "wst-link", attrs: { type: "button" }, on: { click: function () { vm.details = !vm.details; } } }, [vm.details ? "Hide details" : "Details"]) : null
+            ]),
+            h("p", { staticClass: "wst-msg" }, ["A test uses real data, over 1 GB on a fast connection."]),
+            details,
+            h("div", { staticClass: "wst-bar", style: { width: progress + "%", opacity: running ? 1 : 0 } })
           ])
         ])
       ]);

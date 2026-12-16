@@ -44,7 +44,7 @@ sh /etc/live-traffic/live-traffic.sh uninstall
 ```
 
 ## Speedtest on each connection
-Puts a Speedtest button on the Internet page for Ethernet, Repeater, Tethering and Cellular, shown only while that connection is up. It runs Ookla's official command line through that one connection and shows the numbers live. Ookla's program is downloaded from Ookla on the first test and checked against a fixed checksum; it is for personal use. A test uses real data, over 1 GB on a fast connection.
+Puts a Speedtest button on the Internet page for Ethernet, Repeater, Tethering and Cellular, shown only while that connection is up. It runs Ookla's official command line through that one connection and shows the numbers live in a dark window styled like Ookla's own page (a dial, download and upload tiles, ping, your provider and the test server). Ookla's program is downloaded from Ookla on the first test and checked against a fixed checksum; it is for personal use. A test uses real data, over 1 GB on a fast connection.
 
 ```sh
 wget -qO /tmp/sw.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/speedtest-wan.sh && sh /tmp/sw.sh
