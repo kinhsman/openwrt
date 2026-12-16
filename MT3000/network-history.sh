@@ -5,7 +5,7 @@
 # history, so the chart is already full when the page opens.
 #
 # It sends no pings of its own. The Network Quality service already pings that
-# address every second; this only writes down its answer twice a minute.
+# address every second; this only writes down its answer every 5 seconds.
 #
 #   sh network-history.sh             install (redone after firmware upgrades)
 #   sh network-history.sh check       show what is being recorded
@@ -23,8 +23,8 @@ BOOT_LINK="/etc/rc.d/S99network-history"
 KEEP_LIST="/lib/upgrade/keep.d/network-history"
 RUN_DIR="/tmp/network-history"
 LOG="$RUN_DIR/samples"
-EVERY=30                                        # seconds between samples
-KEEP=2900                                       # samples kept: a bit over a day
+EVERY=5                                         # seconds between samples
+KEEP=17400                                      # samples kept: a bit over a day
 CHANGED=0
 
 reload_web() { nginx -c /etc/nginx/nginx.conf -s reload >/dev/null 2>&1; }
@@ -52,7 +52,7 @@ sample() {
         if [ -n "$row" ] && [ -n "$tg" ] && [ "$now" -gt 1700000000 ]; then
             echo "$now $tg $row" >>"$LOG"
             n=$((n + 1))
-            if [ "$n" -ge 20 ]; then
+            if [ "$n" -ge 120 ]; then
                 n=0
                 tail -n "$KEEP" "$LOG" >"$LOG.new" && mv "$LOG.new" "$LOG"
             fi
@@ -65,26 +65,54 @@ write_rpc() {
     put "$RPC" <<'LUA'
 local M = {}
 
--- samples newer than args.since, for the address the page checks now
+-- History for the address the page checks now, grouped into args.step second
+-- buckets (at least 5), from args.since (or the last args.span seconds).
+-- A row is { bucket start, average ms, worst ms, gateway ms, worst loss %, average loss % }, -1 = unknown.
 function M.get(args)
-    local since = tonumber(args and args.since) or 0
-    local rows, target = {}, nil
+    local step = math.max(5, math.floor(tonumber(args and args.step) or 5))
+    local span = math.min(90000, tonumber(args and args.span) or 86400)
+    local now = os.time()
+    local from = math.max(now - span, (tonumber(args and args.since) or 0))
+    from = from - from % step
+    local target
     local f = io.open("/tmp/network-history/samples")
+    if f then
+        local size = f:seek("end")
+        f:seek("set", math.max(0, size - 300))
+        for line in f:lines() do target = line:match("^%d+ (%S+) ") or target end
+        f:seek("set", 0)
+    end
+    local out, cur, key = {}, nil, nil
     if f then
         for line in f:lines() do
             local t, tg, a, g, l = line:match("^(%d+) (%S+) (%-?%d+) (%-?%d+) (%-?[%d.]+)$")
-            if t then
-                rows[#rows + 1] = { tonumber(t), tg, tonumber(a), tonumber(g), tonumber(l) }
-                target = tg
+            t = tonumber(t)
+            if t and tg == target and t >= from then
+                local k = t - t % step
+                if k ~= key then
+                    cur = { k, 0, 0, 0, -1, 0, an = 0, gn = 0, ln = 0 }
+                    out[#out + 1] = cur
+                    key = k
+                end
+                a, g, l = tonumber(a), tonumber(g), tonumber(l)
+                if a > 0 then cur[2] = cur[2] + a; cur.an = cur.an + 1; if a > cur[3] then cur[3] = a end end
+                if g > 0 then cur[4] = cur[4] + g; cur.gn = cur.gn + 1 end
+                if l >= 0 then
+                    cur[6] = cur[6] + l; cur.ln = cur.ln + 1
+                    if l > cur[5] then cur[5] = l end
+                end
             end
         end
         f:close()
     end
-    local out = {}
-    for _, r in ipairs(rows) do
-        if r[2] == target and r[1] > since then out[#out + 1] = { r[1], r[3], r[4], r[5] } end
+    for _, c in ipairs(out) do
+        c[2] = c.an > 0 and math.floor(c[2] / c.an * 10 + 0.5) / 10 or -1
+        c[3] = c.an > 0 and c[3] or -1
+        c[4] = c.gn > 0 and math.floor(c[4] / c.gn * 10 + 0.5) / 10 or -1
+        c[6] = c.ln > 0 and math.floor(c[6] / c.ln * 10 + 0.5) / 10 or -1
+        c.an, c.gn, c.ln = nil, nil, nil
     end
-    return { now = os.time(), target = target, samples = out }
+    return { now = now, target = target, step = step, samples = out }
 end
 
 return M
@@ -95,9 +123,11 @@ write_js() {
     put "$JS" <<'JS'
 // History chart for the Network Quality page (MT3000/network-history.sh)
 (function () {
-  var EVERY = 30, DAY = 86400, LINE = "#6b7bd8", GATE = "#12b8a6", LOSS = "#e5534b";
+  var EVERY = 5, DAY = 86400, LINE = "#6b7bd8", GATE = "#12b8a6", LOSS = "#e5534b";
   var RANGES = [[3600, "1 hour"], [21600, "6 hours"], [DAY, "24 hours"]];
-  var samples = [], target = "", skew = 0, busy = false, okAt = 0, askedAt = 0, card = null, hover = null;
+  // seconds per row asked from the router, so a day is about 1000 rows
+  var STEPS = { 3600: 5, 21600: 25, 86400: 90 };
+  var samples = [], have = 0, target = "", skew = 0, busy = false, okAt = 0, askedAt = 0, card = null, hover = null;
   var span = +(localStorage.getItem("nh-range") || 0);
   if (!RANGES.some(function (r) { return r[0] === span; })) span = 3600;
 
@@ -114,20 +144,24 @@ write_js() {
     if (!force && Date.now() - askedAt < 25000) return;
     busy = true;
     askedAt = Date.now();
-    var since = samples.length ? samples[samples.length - 1][0] : 0;
+    if (have !== span) { samples = []; have = span; }
+    var mine = span, since = samples.length ? samples[samples.length - 1][0] : 0;
     // plain fetch: a slow or missed reply must not pop up an error on the page
     var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 10000);
-    fetch("/rpc", { method: "POST", signal: stop.signal, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "call", params: [t, "network_history", "get", { since: since }] }) })
+    fetch("/rpc", { method: "POST", signal: stop.signal, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "call", params: [t, "network_history", "get", { since: since, step: STEPS[span], span: span }] }) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var r = j.result;
-        if (!r) return;
+        if (!r || mine !== span) return;
         okAt = Date.now();
         skew = r.now - Date.now() / 1000;
         if (r.target !== target) { samples = []; target = r.target || ""; askedAt = 0; }
-        var last = samples.length ? samples[samples.length - 1][0] : 0;
-        if (Array.isArray(r.samples)) samples = samples.concat(r.samples.filter(function (s) { return s[0] > last; }));
-        var oldest = r.now - DAY - 120;
+        if (Array.isArray(r.samples) && r.samples.length) {
+          // the newest row of the last answer may have been unfinished, so it is replaced
+          var first = r.samples[0][0];
+          samples = samples.filter(function (s) { return s[0] < first; }).concat(r.samples);
+        }
+        var oldest = r.now - span - STEPS[span];
         samples = samples.filter(function (s) { return s[0] >= oldest; });
         draw();
       })
@@ -142,7 +176,8 @@ write_js() {
     return Math.ceil(v / 1000) * 1000;
   }
   var LAT_STEPS = [10, 20, 40, 60, 100, 150, 200, 300, 500, 1000, 2000, 5000];
-  var LOSS_STEPS = [5, 10, 25, 50, 100];
+  // the loss scale is stretched at the low end, so a 0.3% blip is still visible
+  var LT = [0, 1, 5, 25, 100];
 
   function build() {
     var style = document.createElement("style");
@@ -156,12 +191,15 @@ write_js() {
       "#nhist .nh-ranges button.on{opacity:1;background:#12b8a6;border-color:#12b8a6;color:#fff}",
       "#nhist .nh-body{padding:6px 0 10px}",
       "#nhist .nh-lab{padding:10px 20px 0;font-size:13px;color:var(--text-regular,#223)}",
-      "#nhist .nh-plot{touch-action:pan-y}#nhist svg{display:block}",
+      "#nhist .nh-plot{position:relative;touch-action:pan-y}#nhist svg{display:block}",
+      "#nhist .nh-tip{position:absolute;z-index:5;pointer-events:none;white-space:nowrap;padding:6px 12px;border:1px solid #5a5a66;border-radius:4px;background:#1b1b22;color:#f2f2f4;font-size:15px;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.3)}",
+      "#nhist .nh-tip i{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:50%;vertical-align:-1px}",
+      "#nhist .nh-tip small{display:block;font-size:11px;color:#a0a0aa}",
       "#nhist .nh-keys{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 28px;padding:10px 12px 4px;font-size:13px}",
       "#nhist .nh-keys span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}",
       "#nhist .nh-keys i{width:12px;height:3px;border-radius:2px}",
       "#nhist .nh-keys b{font-weight:500;font-size:16px;color:var(--text-regular,#223);font-variant-numeric:tabular-nums}",
-      "@media(max-width:600px){#nhist .nh-head{padding:8px 14px}#nhist .nh-title{font-size:16px}#nhist .nh-ranges{margin-left:0;width:100%}#nhist .nh-ranges button{flex:1;height:34px}#nhist .nh-lab{padding:8px 14px 0}#nhist .nh-keys{gap:4px 16px;font-size:12px}#nhist .nh-keys b{font-size:14px}}"
+      "@media(max-width:600px){#nhist .nh-tip{font-size:14px;padding:5px 10px}#nhist .nh-head{padding:8px 14px}#nhist .nh-title{font-size:16px}#nhist .nh-ranges{margin-left:0;width:100%}#nhist .nh-ranges button{flex:1;height:34px}#nhist .nh-lab{padding:8px 14px 0}#nhist .nh-keys{gap:4px 16px;font-size:12px}#nhist .nh-keys b{font-size:14px}}"
     ].join("");
     document.head.appendChild(style);
     card = document.createElement("div");
@@ -172,7 +210,7 @@ write_js() {
     RANGES.forEach(function (r) {
       var b = document.createElement("button");
       b.type = "button"; b.textContent = r[1]; b.setAttribute("data-s", r[0]);
-      b.addEventListener("click", function () { span = r[0]; localStorage.setItem("nh-range", span); hover = null; draw(); });
+      b.addEventListener("click", function () { span = r[0]; localStorage.setItem("nh-range", span); hover = null; samples = []; have = span; draw(); poll(true); });
       ranges.appendChild(b);
     });
     card.querySelectorAll(".nh-plot").forEach(function (plot) {
@@ -201,21 +239,24 @@ write_js() {
     return true;
   }
 
-  // points for the chosen range, grouped so a day still draws as a few hundred points
+  // rows are { bucket start, average ms, worst ms, gateway ms, worst loss %, average loss % };
+  // grouped again so a few hundred points fill the width
   function points(t0, pw) {
-    var raw = samples.filter(function (s) { return s[0] >= t0; });
-    var nb = Math.max(20, Math.floor(pw / 3)), sec = span / nb;
-    if (sec <= EVERY) return raw.map(function (s) { return { t: s[0], a: s[1] > 0 ? s[1] : null, g: s[2] > 0 ? s[2] : null, l: Math.max(0, s[3]) }; });
+    var raw = samples.filter(function (s) { return s[0] >= t0 - STEPS[span]; });
+    var nb = Math.max(20, Math.floor(pw / 3)), sec = span / nb, step = STEPS[span];
+    function one(s) { return { t: s[0] + step / 2, a: s[1] > 0 ? s[1] : null, m: s[2] > 0 ? s[2] : null, g: s[3] > 0 ? s[3] : null, l: Math.max(0, s[4]) }; }
+    if (sec <= step * 1.5) return raw.map(one);
     var out = [], cur = null, idx = -1;
     raw.forEach(function (s) {
       var i = Math.floor((s[0] - t0) / sec);
-      if (i !== idx) { cur = { t: 0, a: 0, an: 0, g: 0, gn: 0, l: 0, n: 0 }; out.push(cur); idx = i; }
-      cur.t += s[0]; cur.n++;
+      if (i !== idx) { cur = { t: 0, a: 0, an: 0, m: 0, g: 0, gn: 0, l: 0, n: 0 }; out.push(cur); idx = i; }
+      cur.t += s[0] + step / 2; cur.n++;
       if (s[1] > 0) { cur.a += s[1]; cur.an++; }
-      if (s[2] > 0) { cur.g += s[2]; cur.gn++; }
-      cur.l = Math.max(cur.l, s[3]);
+      if (s[2] > cur.m) cur.m = s[2];
+      if (s[3] > 0) { cur.g += s[3]; cur.gn++; }
+      cur.l = Math.max(cur.l, s[4]);
     });
-    return out.map(function (c) { return { t: c.t / c.n, a: c.an ? c.a / c.an : null, g: c.gn ? c.g / c.gn : null, l: c.l }; });
+    return out.map(function (c) { return { t: c.t / c.n, a: c.an ? c.a / c.an : null, m: c.m || null, g: c.gn ? c.g / c.gn : null, l: c.l, wide: true }; });
   }
 
   function ticks(t0, t1, pw) {
@@ -229,7 +270,7 @@ write_js() {
   function draw() {
     if (!place()) return;
     var phone = window.innerWidth <= 600, W = card.querySelector(".nh-body").offsetWidth, L = 62, R = 16, pw = W - L - R;
-    var H1 = phone ? 96 : 130, H2 = phone ? 60 : 80, t1 = clock(), t0 = t1 - span;
+    var H1 = phone ? 96 : 130, H2 = phone ? 74 : 90, t1 = clock(), t0 = t1 - span;
     if (W < 120) return;
     card.querySelectorAll(".nh-ranges button").forEach(function (b) { b.className = +b.getAttribute("data-s") === span ? "on" : ""; });
     card.querySelector(".nh-to").textContent = target ? "Connectivity to " + target : "";
@@ -238,20 +279,26 @@ write_js() {
     var peakA = 0, sumG = 0, nG = 0, peakL = 0, sumA = 0, nA = 0, sumL = 0, nL = 0;
     samples.forEach(function (s) {
       if (s[0] < t0) return;
-      if (s[1] > 0) { peakA = Math.max(peakA, s[1]); sumA += s[1]; nA++; }
-      if (s[2] > 0) { sumG += s[2]; nG++; }
-      if (s[3] >= 0) { peakL = Math.max(peakL, s[3]); sumL += s[3]; nL++; }
+      if (s[1] > 0) { peakA = Math.max(peakA, s[2]); sumA += s[1]; nA++; }
+      if (s[3] > 0) { sumG += s[3]; nG++; }
+      if (s[5] >= 0) { sumL += s[5]; nL++; }
+      peakL = Math.max(peakL, s[4]);
     });
     var shown = 0;
-    data.forEach(function (d) { shown = Math.max(shown, d.a || 0, d.g || 0); });
-    var topA = nice(Math.max(1, shown) * 1.15, LAT_STEPS), topL = nice(Math.max(1, peakL), LOSS_STEPS);
+    data.forEach(function (d) { shown = Math.max(shown, d.m || d.a || 0, d.g || 0); });
+    var topA = nice(Math.max(1, shown) * 1.15, LAT_STEPS);
     function ya(v) { return 8 + (H1 - 8) * (1 - v / topA); }
-    function yl(v) { return 8 + (H2 - 8) * (1 - v / topL); }
+    function yl(v) {
+      v = Math.max(0, Math.min(100, v));
+      var i = 0;
+      while (i < 3 && v > LT[i + 1]) i++;
+      return 8 + (H2 - 8) * (1 - (i + (v - LT[i]) / (LT[i + 1] - LT[i])) / 4);
+    }
     var xs = ticks(t0, t1, pw);
-    function frame(H, top, unit, y) {
-      var g = [0, top / 2, top].map(function (v) {
+    function frame(list, name, y) {
+      var g = list.map(function (v) {
         return '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="currentColor" stroke-opacity=".16"/>' +
-          '<text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="11" fill="currentColor">' + +v.toFixed(1) + (v === top ? " " + unit : "") + "</text>";
+          '<text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="11" fill="currentColor">' + name(v) + "</text>";
       }).join("");
       xs.forEach(function (t) { g += '<line x1="' + x(t) + '" x2="' + x(t) + '" y1="8" y2="' + y(0) + '" stroke="currentColor" stroke-opacity=".08"/>'; });
       return g;
@@ -260,7 +307,7 @@ write_js() {
       return xs.map(function (t) { return '<text x="' + x(t) + '" y="' + (H + 16) + '" text-anchor="middle" font-size="11" fill="currentColor">' + hhmm(t) + "</text>"; }).join("");
     }
     function line(key, y, fill) {
-      var out = "", run = [], gap = Math.max(EVERY * 3, span / Math.max(20, Math.floor(pw / 3)) * 2.5);
+      var out = "", run = [], gap = Math.max(STEPS[span] * 4, span / Math.max(20, Math.floor(pw / 3)) * 2.5);
       function flush() {
         if (run.length) {
           var d = run.map(function (p, i) { return (i ? "L" : "M") + x(p.t).toFixed(1) + " " + y(p[key]).toFixed(1); }).join("");
@@ -276,13 +323,22 @@ write_js() {
       flush();
       return out;
     }
-    var picked = null, markA = "", markL = "";
+    var picked = null, markA = "", markL = "", tipA = "", tipL = "";
+    function tip(px, py, H, color, text, sub) {
+      var right = px > W - 200, top = py + 10 + 46 > H + 22 ? py - 54 : py + 10;
+      return '<div class="nh-tip" style="top:' + top.toFixed(0) + "px;left:" + (right ? px - 12 : px + 12).toFixed(0) + "px;" + (right ? "transform:translateX(-100%)" : "") +
+        '"><i style="background:' + color + '"></i>' + text + "<small>" + sub + "</small></div>";
+    }
     if (hover !== null && data.length) {
       data.forEach(function (d) { if (!picked || Math.abs(x(d.t) - hover) < Math.abs(x(picked.t) - hover)) picked = d; });
       var px = x(picked.t);
       markA = '<line x1="' + px + '" x2="' + px + '" y1="8" y2="' + ya(0) + '" stroke="currentColor" stroke-opacity=".5"/>' +
         (picked.a === null ? "" : '<circle cx="' + px + '" cy="' + ya(picked.a) + '" r="4" fill="' + LINE + '"/>');
-      markL = '<line x1="' + px + '" x2="' + px + '" y1="8" y2="' + yl(0) + '" stroke="currentColor" stroke-opacity=".5"/>';
+      markL = '<line x1="' + px + '" x2="' + px + '" y1="8" y2="' + yl(0) + '" stroke="currentColor" stroke-opacity=".5"/>' +
+        '<circle cx="' + px + '" cy="' + yl(picked.l) + '" r="4" fill="' + LOSS + '"/>';
+      tipA = tip(px, picked.a === null ? ya(0) : ya(picked.a), H1, LINE, picked.a === null ? "No reading" : picked.a.toFixed(1) + " ms",
+        hhmm(picked.t) + (picked.g ? " &middot; gateway " + picked.g.toFixed(1) + " ms" : "") + (picked.wide && picked.m ? " &middot; worst " + Math.round(picked.m) + " ms" : ""));
+      tipL = tip(px, yl(picked.l), H2, LOSS, +picked.l.toFixed(1) + " %", hhmm(picked.t));
     }
     var empty = data.length ? "" : '<text x="' + (L + pw / 2) + '" y="' + (H1 / 2 + 4) + '" text-anchor="middle" font-size="12" fill="currentColor">Collecting...</text>';
     var barW = Math.max(2, Math.min(8, pw / Math.max(1, Math.min(data.length, 300)) - 1));
@@ -291,11 +347,12 @@ write_js() {
       var h = Math.max(2, yl(0) - yl(d.l));
       return '<rect x="' + (x(d.t) - barW / 2).toFixed(1) + '" y="' + (yl(0) - h).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="1" fill="' + LOSS + '"/>';
     }).join("");
-    card.querySelector(".nh-p1").innerHTML = '<svg width="' + W + '" height="' + (H1 + 22) + '">' + frame(H1, topA, "ms", ya) +
+    card.querySelector(".nh-p1").innerHTML = '<svg width="' + W + '" height="' + (H1 + 22) + '">' + frame([0, topA / 2, topA], function (v) { return +v.toFixed(1) + (v === topA ? " ms" : ""); }, ya) +
       '<path d="' + line("a", ya, true) + '" fill="' + LINE + '" fill-opacity=".14"/>' +
+      (data.length && data[0].wide ? '<path d="' + line("m", ya) + '" fill="none" stroke="' + LINE + '" stroke-opacity=".4" stroke-width="1" stroke-linejoin="round"/>' : "") +
       '<path d="' + line("g", ya) + '" fill="none" stroke="' + GATE + '" stroke-width="1.5" stroke-linejoin="round"/>' +
-      '<path d="' + line("a", ya) + '" fill="none" stroke="' + LINE + '" stroke-width="2" stroke-linejoin="round"/>' + markA + empty + labels(H1) + "</svg>";
-    card.querySelector(".nh-p2").innerHTML = '<svg width="' + W + '" height="' + (H2 + 22) + '">' + frame(H2, topL, "%", yl) + bars + markL + labels(H2) + "</svg>";
+      '<path d="' + line("a", ya) + '" fill="none" stroke="' + LINE + '" stroke-width="2" stroke-linejoin="round"/>' + markA + empty + labels(H1) + "</svg>" + tipA;
+    card.querySelector(".nh-p2").innerHTML = '<svg width="' + W + '" height="' + (H2 + 22) + '">' + frame(LT, function (v) { return v + " %"; }, yl) + bars + markL + labels(H2) + "</svg>" + tipL;
     function key(color, label, value, unit, extra) {
       return '<span><i style="background:' + color + '"></i>' + label + " <b>" + (value === null || value === undefined ? "-" : (value < 10 ? value.toFixed(1) : Math.round(value))) + "</b> " + unit + (extra || "") + "</span>";
     }
