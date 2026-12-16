@@ -422,7 +422,7 @@ write_widget() {
         h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 30, pathLength: 270, "stroke-dasharray": sweep(live === null ? 0 : +live).toFixed(2) + " 400" } }),
         h("g", labels),
         h("g", { staticClass: "wst-needle", style: { transform: "translate(" + CX + "px," + CY + "px) rotate(" + ang.toFixed(2) + "deg)" } }, [
-          h("polygon", { attrs: { points: "0,-4 104,-7.5 104,7.5 0,4", fill: "url(#" + gid + "n)" } })
+          h("polygon", { attrs: { points: "0,-11 106,-3.5 106,3.5 0,11", fill: "url(#" + gid + "n)" } })
         ]),
         h("text", { staticClass: "wst-big", attrs: { x: 200, y: 300, "text-anchor": "middle", "font-size": 44, "font-weight": 200, fill: "#e6e6ea" } }, [live === null ? "--" : (+live).toFixed(2)]),
         h("g", { attrs: { transform: "translate(150 318)", opacity: 0.55 } }, [icon(h, phase === "u" ? "u" : "d", 22, 0, !phase || phase === "i")]),
