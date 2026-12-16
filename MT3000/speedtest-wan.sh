@@ -206,35 +206,37 @@ write_widget() {
     "@media(max-width:600px){.wst-open{right:56px;width:30px;padding:0;justify-content:center}.wst-open span{display:none}}",
     ".small-card .wst-open{right:56px;width:30px;padding:0;justify-content:center}.small-card .wst-open span{display:none}",
     // the window is always dark, like Ookla's own page
-    ".wst-dlg{width:700px!important;max-width:96vw!important;background:#121212!important;border-radius:14px!important;overflow:hidden;color:#f2f2f4}",
+    // thin digits: Oswald ExtraLight (SIL Open Font License) cut down to 0-9 . and -
+    '@font-face{font-family:WstDigits;font-weight:200;src:url(data:font/woff2;base64,d09GMgABAAAAAASwAA8AAAAAB+QAAARYAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGyAcKgZgP1NUQVQqAEARCAqIfIdIATYCJAM0CxwABCAFWAcgDAcbEAYABp6H77Q/d2aqSSVlN23ADVRxAX49G8XXAxn/n3vHtbGo8zkaSzDxRN65jbFsjIUf9YNHa9HYxwNJJRBMdS4kA9RrmaUdw8NTEECnmFLE4fIPk4gGEIvhrBxlLfUo3FK3rd63g3wmj/manMjfxIFyijIO+GIuMkunTOFMhaN2rD+4j6dowajd/P8HENcih3mMYlMbTylHRRASESAbAYpRDm7ctO+2KuoivASWAZUNLWK5RjMv3iWMTCvG+tMttMdvjr2NEA9AMgYEicVIAyAFgEIgE+QQyL+Np9n3h/cp06uid8vMTCszGdTa6oyE8vTU6nRNW33K0pKoRy8vG05dXEQ5amFh9NR3l1GVpTf0U15bWG/xbUPceTc9dF22XPjgo7cWGeINMnWnxiksWL4cXTK4GNXm8RRGso6J4aijuHzx9TX3q+zk6CmnXMFTTzWrtLQwfNRRHT3juP71HDNSRJcpg2ZAZ9KgZiPDxXsTVU15qVlXU9CVW99UkyMm6xRIjm0aLy3AjTDOhVLwZJ97KJusPXPJksIhPcmzTz5a90Js1xQ81z/8uFbwZrb3vtcWLDL1IBbRTxnWDO6jy7ScNSvnLegw64s6JxfjefJg8/XFwJgYEN0bGSjb6lzjqtgcNbk9UVOcdK1xorQy7q3vPitvuG9vX1C9srvryvxXap99Fjd8dNrv7d/sbn02Lf//u1sb6a3/cOT4Jk9hqNM9GDIZX8+NaCnd6b66NcPt9vGJrfPtJcMtwePfNTe08J0+4G2rGF6R1ikpSmqe1dpY+0RlyBMxbnAjOdJm/7B7RXTS0T3msFpthCRJ6UwxVgyHWu2Dge7qif5p61zS+b6qEZetZkPESOdff3f9+N8gsx2zf/3e8Mw9/JBo8rZUTju6jXmeaFP7dO6sb6Rwdn1D2eXHN11W2/rPyvh3O4wuY/muYXv2mmaLrZS/dEuwr3p7ZLWnekOw12zy1VWHBiVDuib67IPVt1f6nLeavCVNNn9L2ZYZX/XmcJ+9uemK0vCqQObUIWN+yTk3XhgqHj+G/df9F988UKQfm8ZfuiPcV7XWZsrzbXuwbs46N9RfPhnsttv9PeVTxqhlOlz34HS+z2SrWhvuszXWX10WtPcXhM789dc7C0L99vLg3XVXfDyZ5+2IDnjNlgFvtCPXe4SYbgrU1UQGJL0+xlUzU2L8raOk1+ZrKd8qq9kU/QJLoK9qW3S1u3Kjr9d+fNs3/14YLhpb09h4d2nYFciYOgnbppWbqP2h+Y1mABBAK5zV7rjs1rk002+JqvolwOLXV60H+MJzKJns2G/yvNoFxKMorf+koLKDIaUWKNu5UlZ/AJMSh0u8dMpX9MpnOOQ7+uU9XPIjLjmGbPkFq/yGlbuxSRF1CJDCICoAQpun0oiKaEkopMK7jkAyqZsJ2RQSZT0b2c82VrOHsenaPCc3sQ8nh9iHK1bjj6g4c7HL6KT7IYkdf5d2OgAA) format("woff2")}',
+    ".wst-dlg{width:720px!important;max-width:96vw!important;background:#121212!important;border-radius:14px!important;overflow:hidden;color:#f2f2f4}",
     ".wst-dlg .el-dialog__header{padding:10px 12px 0 22px;background:transparent!important;border:0!important}",
     ".wst-dlg .el-dialog__body{padding:0!important;background:transparent!important;color:#f2f2f4!important}",
-    ".wst-head{display:flex;align-items:center;justify-content:space-between;width:100%;color:#9a9aa5;font-size:14px}",
-    ".wst-head{font-size:16px}.wst-head .wst-sub{color:#6e6e78;font-size:13px}",
+    ".wst-head{display:flex;align-items:center;justify-content:space-between;width:100%;color:#9a9aa5;font-size:16px}",
+    ".wst-head .wst-sub{color:#6e6e78;font-size:13px}",
     ".wst-x{display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:#9a9aa5;cursor:pointer}",
     ".wst-x:hover,.wst-x:focus-visible{background:#26262c;color:#fff}",
-    ".wst-body{position:relative;padding:6px 26px 30px}",
-    ".wst-tiles{display:grid;grid-template-columns:1fr 1fr;gap:16px}",
-    ".wst-tile{padding:12px 16px 10px;border:1px solid #3c3c42;border-radius:20px;text-align:right}",
-    ".wst-tile .wst-lab{display:flex;align-items:center;gap:8px;font-size:19px;color:#d4d4da}",
-    ".wst-num{display:block;font-size:58px;line-height:1.1;font-weight:200;font-stretch:condensed;color:#f2f2f4;font-variant-numeric:tabular-nums;letter-spacing:-1px}",
-    ".wst-unit{font-size:15px;color:#8a8a93}",
-    ".wst-ping{display:flex;align-items:center;justify-content:center;gap:22px;margin:14px 0 0;font-size:17px;color:#9a9aa5}",
-    ".wst-ping span{display:flex;align-items:center;gap:6px;color:#e6e6ea;font-weight:600}",
-    ".wst-gauge{display:block;width:100%;max-width:400px;margin:0 auto}",
+    ".wst-body{position:relative;padding:14px 26px 36px}",
+    ".wst-tiles{display:grid;grid-template-columns:repeat(2,250px);justify-content:center;gap:30px}",
+    ".wst-tile{display:flex;flex-direction:column;min-height:172px;padding:16px 20px 14px;border:1px solid #484850;border-radius:24px;text-align:right}",
+    ".wst-tile .wst-lab{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:600;color:#dcdce0}",
+    ".wst-num{display:block;margin-top:auto;font-family:WstDigits,'Arial Narrow',sans-serif;font-size:80px;line-height:1;font-weight:200;color:#e6e6ea}",
+    ".wst-unit{margin-top:6px;font-size:19px;font-weight:600;color:#8c8c94}",
+    ".wst-ping{display:flex;align-items:center;justify-content:center;gap:46px;margin:22px 0 0;font-size:20px;color:#a4a4ac}",
+    ".wst-ping span{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:600;color:#e6e6ea}",
+    ".wst-gauge{display:block;width:100%;max-width:330px;margin:36px auto 8px}",
     ".wst-gauge text{font-family:inherit}",
+    ".wst-gauge .wst-big{font-family:WstDigits,'Arial Narrow',sans-serif}",
     ".wst-needle{transition:transform .12s linear}",
     ".wst-fill{transition:stroke-dasharray .12s linear}",
-    ".wst-foot{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:4px}",
+    ".wst-foot{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:10px}",
     ".wst-who{display:flex;align-items:center;gap:14px;min-width:0}",
-    ".wst-who.wst-r{flex-direction:row-reverse;justify-content:flex-end}",
-    ".wst-who b{display:block;font-size:24px;font-weight:300;color:#f2f2f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-    ".wst-who small{display:block;font-size:17px;color:#8a8a93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".wst-who b{display:block;font-size:27px;font-weight:300;letter-spacing:.3px;color:#f2f2f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".wst-who small{display:block;font-size:19px;font-weight:300;color:#8a8a93;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".wst-who>div{min-width:0}",
     ".wst-who.wst-l>div{text-align:right}",
     ".wst-who.wst-l{justify-content:flex-end}",
     ".wst-bar{position:absolute;left:0;bottom:0;height:3px;background:#a855f7;transition:width .3s linear,opacity .4s}",
-    ".wst-msg{margin:14px 0 0;text-align:center;font-size:13px;color:#8a8a93;min-height:18px}",
+    ".wst-msg{margin:16px 0 0;text-align:center;font-size:13px;color:#8a8a93;min-height:18px}",
     ".wst-msg.wst-err{color:#ff7a7a}",
     ".wst-btns{display:flex;justify-content:center;gap:14px;align-items:center;padding-top:10px}",
     ".wst-go{min-width:150px;height:40px;padding:0 24px;border:0;border-radius:20px;background:#7c4dff;color:#fff;font-size:15px;cursor:pointer}",
@@ -243,9 +245,9 @@ write_widget() {
     ".wst-link{border:0;background:none;color:#8a8a93;font-size:13px;cursor:pointer;text-decoration:underline}",
     ".wst-out{margin:12px 0 0;max-height:260px;overflow:auto;padding:10px 12px;border-radius:8px;background:#1b1b20;color:#b8b8c2;font:12px/1.5 monospace;white-space:pre-wrap;word-break:break-word;text-align:left}",
     // last, so it wins over the rules above on a phone
-    "@media(max-width:600px){.wst-body{padding:4px 12px 26px}.wst-tiles{gap:10px}.wst-tile{padding:8px 12px 6px;border-radius:16px}",
-    ".wst-tile .wst-lab{font-size:15px}.wst-num{font-size:38px}.wst-unit{font-size:12px}.wst-ping{gap:12px;font-size:14px}",
-    ".wst-foot{gap:8px}.wst-who{gap:8px}.wst-who b{font-size:17px}.wst-who small{font-size:13px}.wst-x{width:44px;height:44px}.wst-out{font-size:10px}}"
+    "@media(max-width:600px){.wst-body{padding:6px 12px 28px}.wst-tiles{grid-template-columns:1fr 1fr;gap:10px}.wst-tile{min-height:120px;padding:10px 12px 8px;border-radius:18px}",
+    ".wst-tile .wst-lab{font-size:16px;gap:7px}.wst-num{font-size:56px}.wst-unit{font-size:14px;margin-top:2px}.wst-ping{gap:16px;font-size:14px;margin-top:14px}.wst-ping span{font-size:16px;gap:5px}",
+    ".wst-gauge{max-width:300px;margin:24px auto 4px}.wst-foot{gap:8px}.wst-who{gap:8px}.wst-who b{font-size:19px}.wst-who small{font-size:14px}.wst-x{width:44px;height:44px}.wst-out{font-size:10px}}"
   ].join("");
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
   var last = null, lastAt = 0, waiting = false;
@@ -296,23 +298,23 @@ write_widget() {
     });
     return o;
   }
-  var COLOR = { d: "#12c2b5", u: "#a65cf0", p: "#d9b320", g: "#9a9aa5" };
-  function svgNode(h, w, kids) {
-    return h("svg", { attrs: { width: w, height: w, viewBox: "0 0 24 24", fill: "none", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" } }, kids);
+  var COLOR = { d: "#12c2b5", u: "#a65cf0", p: "#c9a227", g: "#9a9aa5", person: "#7f7f8a", server: "#7f7f8a" };
+  function svgNode(h, w, sw, kids) {
+    return h("svg", { attrs: { width: w, height: w, viewBox: "0 0 24 24", fill: "none", "stroke-width": sw, "stroke-linecap": "round", "stroke-linejoin": "round" } }, kids);
   }
   // a ringed icon: down and up arrows, ping, person, server
-  function icon(h, name, w) {
-    var c = COLOR[name] || COLOR.g, ring = h("circle", { attrs: { cx: 12, cy: 12, r: 10.5, stroke: c } });
+  function icon(h, name, w, sw, off) {
+    var c = off ? "#7a7a84" : COLOR[name] || COLOR.g, ring = h("circle", { attrs: { cx: 12, cy: 12, r: 10.5, stroke: c } });
     function p(d) { return h("path", { attrs: { d: d, stroke: c } }); }
     var shapes = {
       d: [p("M12 7v10M8 13l4 4 4-4")],
       u: [p("M12 17V7M8 11l4-4 4 4")],
       p: [p("M7.5 9.5h9M13.5 6.5l3 3-3 3M16.5 14.5h-9M10.5 11.5l-3 3 3 3")],
       person: [h("circle", { attrs: { cx: 12, cy: 9.5, r: 3, stroke: c } }), p("M6.5 18c.8-3 3-4.2 5.5-4.2s4.7 1.2 5.5 4.2")],
-      server: [p("M8 8.5h8M8 12h8M8 15.5h8"), p("M6.5 6.5h11v3h-11zM6.5 10h11v3h-11zM6.5 13.5h11v3h-11z")]
+      server: [h("ellipse", { attrs: { cx: 12, cy: 7.5, rx: 4.6, ry: 1.9, stroke: c } }), p("M7.4 7.5v9c0 1.1 2 1.9 4.6 1.9s4.6-.8 4.6-1.9v-9"), p("M7.4 12c0 1.1 2 1.9 4.6 1.9s4.6-.8 4.6-1.9")]
     };
     var key = name === "person" || name === "server" ? name : name;
-    return svgNode(h, w, [ring].concat(shapes[key] || []));
+    return svgNode(h, w, sw || 1.8, [ring].concat(shapes[key] || []));
   }
 
   return {
@@ -376,13 +378,15 @@ write_widget() {
       var msg = error || (running && phase === "i" ? "Finding the nearest server..." : !running && !server && !error ? "No test yet." : "");
       if (!running && !error && kept && server) msg = "Last test " + (now ? "just now" : ago(kept.age));
       function tile(which, label, value) {
+        // the icon lights up once its part has started
+        var lit = value !== null || phase === which;
         return h("div", { staticClass: "wst-tile" }, [
-          h("div", { staticClass: "wst-lab" }, [icon(h, which, 22), label]),
+          h("div", { staticClass: "wst-lab" }, [icon(h, which, 26, 0, !lit), label]),
           h("span", { staticClass: "wst-num" }, [value === null ? "--" : value]),
           h("span", { staticClass: "wst-unit" }, ["Mbps"])
         ]);
       }
-      function lat(which, v) { return h("span", [icon(h, which, 22), v === null ? "--" : v]); }
+      function lat(which, v) { return h("span", [icon(h, which, 26), v === null ? "--" : String(Math.round(+v))]); }
       var gid = "wstg-" + kind, R = 165, CX = 200, CY = 190;
       function pt(deg, r) { var t = deg * Math.PI / 180; return [CX + r * Math.cos(t), CY + r * Math.sin(t)]; }
       var a0 = pt(135, R), a1 = pt(45, R);
@@ -396,25 +400,31 @@ write_widget() {
       var gauge = h("svg", { staticClass: "wst-gauge", attrs: { viewBox: "0 0 400 350", role: "img", "aria-label": "Speed dial" } }, [
         h("defs", [
           h("linearGradient", { attrs: { id: gid, gradientUnits: "userSpaceOnUse", x1: 0, y1: 330, x2: 0, y2: 30 } }, [
-            h("stop", { attrs: { offset: "0", "stop-color": "#6a4bd2" } }), h("stop", { attrs: { offset: "0.55", "stop-color": "#c866f0" } }), h("stop", { attrs: { offset: "1", "stop-color": "#f77bc4" } })
+            // download is blue to green, upload is violet to pink, as on Ookla's page
+            h("stop", { attrs: { offset: "0", "stop-color": phase === "d" ? "#4aa3ff" : "#6a4bd2" } }),
+            h("stop", { attrs: { offset: "0.55", "stop-color": phase === "d" ? "#6fe9f0" : "#c866f0" } }),
+            h("stop", { attrs: { offset: "1", "stop-color": phase === "d" ? "#82f7a0" : "#f77bc4" } })
           ]),
-          h("radialGradient", { attrs: { id: gid + "d", cx: 200, cy: 190, r: 150, gradientUnits: "userSpaceOnUse" } }, [
-            h("stop", { attrs: { offset: "0.55", "stop-color": "#0d0d0d" } }), h("stop", { attrs: { offset: "1", "stop-color": "#2b1c30" } })
-          ]),
+          h("clipPath", { attrs: { id: gid + "c" } }, [h("circle", { attrs: { cx: CX, cy: CY, r: 150 } })]),
+          h("filter", { attrs: { id: gid + "b", x: "-30%", y: "-30%", width: "160%", height: "160%" } }, [h("feGaussianBlur", { attrs: { stdDeviation: 16 } })]),
           h("linearGradient", { attrs: { id: gid + "n", x1: 0, y1: 0, x2: 1, y2: 0 } }, [
-            h("stop", { attrs: { offset: "0", "stop-color": "#e8e8ec", "stop-opacity": 0 } }), h("stop", { attrs: { offset: "1", "stop-color": "#e8e8ec", "stop-opacity": 0.95 } })
+            h("stop", { attrs: { offset: "0", "stop-color": "#cfcfd4", "stop-opacity": 0 } }), h("stop", { attrs: { offset: "1", "stop-color": "#cfcfd4", "stop-opacity": 0.95 } })
           ])
         ]),
-        h("circle", { attrs: { cx: CX, cy: CY, r: 150, fill: "url(#" + gid + "d)" } }),
+        h("circle", { attrs: { cx: CX, cy: CY, r: 150, fill: "#0b0b0b" } }),
+        // a soft glow inside the dial, only beside the lit part of the arc
+        h("g", { attrs: { "clip-path": "url(#" + gid + "c)" } }, [
+          h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 100, pathLength: 270, opacity: 0.28, filter: "url(#" + gid + "b)", "stroke-dasharray": sweep(live === null ? 0 : +live).toFixed(2) + " 400" } })
+        ]),
         h("path", { attrs: { d: arc, fill: "none", stroke: "#23232f", "stroke-width": 30 } }),
         h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 30, pathLength: 270, "stroke-dasharray": sweep(live === null ? 0 : +live).toFixed(2) + " 400" } }),
         h("g", labels),
         h("g", { staticClass: "wst-needle", style: { transform: "translate(" + CX + "px," + CY + "px) rotate(" + ang.toFixed(2) + "deg)" } }, [
-          h("polygon", { attrs: { points: "0,0 108,-9 108,9", fill: "url(#" + gid + "n)" } })
+          h("polygon", { attrs: { points: "0,0 114,-11 114,11", fill: "url(#" + gid + "n)" } })
         ]),
-        h("text", { attrs: { x: 200, y: 298, "text-anchor": "middle", "font-size": 40, "font-weight": 200, fill: "#f2f2f4" } }, [live === null ? "--" : (+live).toFixed(2)]),
-        h("g", { attrs: { transform: "translate(150 318)" } }, [icon(h, phase === "u" ? "u" : phase === "d" ? "d" : "g", 22)]),
-        h("text", { attrs: { x: 180, y: 335, "font-size": 20, fill: "#7d7d88" } }, ["Mbps"])
+        h("text", { staticClass: "wst-big", attrs: { x: 200, y: 300, "text-anchor": "middle", "font-size": 44, "font-weight": 200, fill: "#e6e6ea" } }, [live === null ? "--" : (+live).toFixed(2)]),
+        h("g", { attrs: { transform: "translate(150 318)", opacity: 0.55 } }, [icon(h, phase === "u" ? "u" : "d", 22, 0, !phase || phase === "i")]),
+        h("text", { attrs: { x: 180, y: 335, "font-size": 20, fill: "#5f5f69" } }, ["Mbps"])
       ]);
       var gaugeIcon = h("svg", { attrs: { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" } }, [
         h("path", { attrs: { d: "M4 18a9 9 0 1 1 16 0" } }), h("path", { attrs: { d: "M12 14l4-4" } })
@@ -449,10 +459,10 @@ write_widget() {
             h("div", { staticClass: "wst-foot" }, [
               h("div", { staticClass: "wst-who wst-l" }, [
                 h("div", [h("b", [isp || "--"]), h("small", [ip || ""])]),
-                icon(h, "person", 46)
+                icon(h, "person", 42, 1.1)
               ]),
               h("div", { staticClass: "wst-who" }, [
-                icon(h, "server", 46),
+                icon(h, "server", 42, 1.1),
                 h("div", [h("b", [sname || "--"]), h("small", [scity])])
               ])
             ]),
@@ -465,7 +475,7 @@ write_widget() {
             ]),
             h("p", { staticClass: "wst-msg" }, ["A test uses real data, over 1 GB on a fast connection."]),
             details,
-            h("div", { staticClass: "wst-bar", style: { width: progress + "%", opacity: running ? 1 : 0 } })
+            h("div", { staticClass: "wst-bar", style: { width: progress + "%", opacity: running ? 1 : 0, background: phase === "u" ? "#a855f7" : "#12c2b5" } })
           ])
         ])
       ]);
