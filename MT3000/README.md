@@ -87,6 +87,17 @@ Undo (puts the features back from the firmware's own copy, then reboot):
 sh /etc/trim-features/trim-features.sh uninstall
 ```
 
+## Make the Default theme follow your phone or computer
+The admin panel theme "Default" stays light, and switches to the firmware's Dark colours when the device you open it on is in dark mode. Classic and Dark in the theme menu are unchanged.
+
+```sh
+wget -qO /tmp/st.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/system-theme.sh && sh /tmp/st.sh install
+```
+Undo (puts the original Default theme back):
+```sh
+sh /etc/system-theme/system-theme.sh uninstall
+```
+
 ## Remove GoodCloud and AstroWarp
 Removes the cloud, remote terminal and AstroWarp parts and hides the cloud button.
 
