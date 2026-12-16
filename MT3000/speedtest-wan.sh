@@ -364,7 +364,9 @@ write_widget() {
       var other = s.now && s.now.running && s.now.kind !== kind;
       var running = !!(now && now.running) || vm.asking;
       var kept = s.last && s.last[kind];
-      var text = now ? now.text : kept ? kept.text : "";
+      // while a new test is being started, never show the previous test's numbers
+      var fresh = vm.asking && !(now && now.running);
+      var text = fresh ? "" : now ? now.text : kept ? kept.text : "";
       var error = !running && pick(text, /\[error\]\s*(.+)/);
       var P = parse(text);
       var phase = running ? (P.up !== null ? "u" : P.down !== null ? "d" : "i") : "";
@@ -408,7 +410,7 @@ write_widget() {
           h("clipPath", { attrs: { id: gid + "c" } }, [h("circle", { attrs: { cx: CX, cy: CY, r: 150 } })]),
           h("filter", { attrs: { id: gid + "b", x: "-30%", y: "-30%", width: "160%", height: "160%" } }, [h("feGaussianBlur", { attrs: { stdDeviation: 16 } })]),
           h("linearGradient", { attrs: { id: gid + "n", x1: 0, y1: 0, x2: 1, y2: 0 } }, [
-            h("stop", { attrs: { offset: "0", "stop-color": "#cfcfd4", "stop-opacity": 0 } }), h("stop", { attrs: { offset: "1", "stop-color": "#cfcfd4", "stop-opacity": 0.95 } })
+            h("stop", { attrs: { offset: "0", "stop-color": "#b9b9c0", "stop-opacity": 0 } }), h("stop", { attrs: { offset: "1", "stop-color": "#b9b9c0", "stop-opacity": 0.9 } })
           ])
         ]),
         h("circle", { attrs: { cx: CX, cy: CY, r: 150, fill: "#0b0b0b" } }),
@@ -420,7 +422,7 @@ write_widget() {
         h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 30, pathLength: 270, "stroke-dasharray": sweep(live === null ? 0 : +live).toFixed(2) + " 400" } }),
         h("g", labels),
         h("g", { staticClass: "wst-needle", style: { transform: "translate(" + CX + "px," + CY + "px) rotate(" + ang.toFixed(2) + "deg)" } }, [
-          h("polygon", { attrs: { points: "0,0 114,-11 114,11", fill: "url(#" + gid + "n)" } })
+          h("polygon", { attrs: { points: "0,-4 104,-7.5 104,7.5 0,4", fill: "url(#" + gid + "n)" } })
         ]),
         h("text", { staticClass: "wst-big", attrs: { x: 200, y: 300, "text-anchor": "middle", "font-size": 44, "font-weight": 200, fill: "#e6e6ea" } }, [live === null ? "--" : (+live).toFixed(2)]),
         h("g", { attrs: { transform: "translate(150 318)", opacity: 0.55 } }, [icon(h, phase === "u" ? "u" : "d", 22, 0, !phase || phase === "i")]),
