@@ -279,7 +279,7 @@ write_widget() {
   }
   // the test's screen as numbers
   function parse(text) {
-    var o = { idle: null, down: null, up: null, dl: null, ul: null, pd: null, pu: null, done: false }, sec = "";
+    var o = { idle: null, down: null, up: null, dl: null, ul: null, pd: null, pu: null, dd: false, done: false }, sec = "";
     String(text || "").split("\n").forEach(function (l) {
       var m;
       if ((m = /Idle Latency:\s*([\d.]+) ms/.exec(l))) o.idle = m[1];
@@ -289,7 +289,7 @@ write_widget() {
         var pct = /\]\s*(\d+)%/.exec(m[3]), lat = /latency:\s*([\d.]+) ms/.exec(m[3]);
         if (pct) o[sec === "d" ? "pd" : "pu"] = +pct[1];
         if (lat) o[sec === "d" ? "dl" : "ul"] = lat[1];
-        if (sec === "u" && /data used/.test(m[3])) o.done = true;
+        if (/data used/.test(m[3])) o[sec === "d" ? "dd" : "done"] = true;
       } else if (sec && (m = /^\s+([\d.]+) ms\s+\(jitter/.exec(l))) {
         o[sec === "d" ? "dl" : "ul"] = m[1];
       }
@@ -320,7 +320,7 @@ write_widget() {
     props: { kind: String },
     data: function () { return { s: null, open: false, asking: false, ease: 0 }; },
     created: function () { this.poll(true); this.pump(); },
-    beforeDestroy: function () { this.gone = true; clearTimeout(this.timer); clearTimeout(this.liveTimer); cancelAnimationFrame(this.raf); },
+    beforeDestroy: function () { this.gone = true; clearTimeout(this.timer); clearTimeout(this.liveTimer); clearTimeout(this.barTimer); cancelAnimationFrame(this.raf); },
     methods: {
       // readings arrive only a few times a second (fewer from far away), so the
       // number, needle and dial glide towards the newest one on every frame
@@ -380,6 +380,28 @@ write_widget() {
         }
         vm.liveTimer = setTimeout(vm.pump, on ? 200 : 400);
       },
+      // download and upload each get the whole bar. Ookla often ends a part before
+      // its own percentage reaches 100, so a finished part is shown full for a moment
+      bar: function (phase, P) {
+        var vm = this, t = Date.now(), b = vm.b || (vm.b = { p: "", at: {} });
+        if (phase !== b.p) {
+          if ((b.p === "d" && phase === "u") || (b.p === "u" && !phase)) {
+            b.ended = b.p;
+            b.hold = t + 700;
+            clearTimeout(vm.barTimer);
+            vm.barTimer = setTimeout(function () { vm.$forceUpdate(); }, 720);
+          }
+          if (phase === "i") { b.ended = null; b.at = {}; }
+          b.p = phase;
+        }
+        if (b.ended && t < b.hold && (phase === "u" || !phase)) return { of: b.ended, width: 100, on: true };
+        if (!phase) return { of: b.ended || "d", width: b.ended ? 100 : 0, on: false };
+        if (phase === "i") return { of: "d", width: 3, on: true };
+        var pct = phase === "d" ? P.pd : P.pu;
+        if (pct !== null) b.at[phase] = pct;
+        else if (phase === "d" ? P.dd : P.done) b.at[phase] = 100;
+        return { of: phase, width: b.at[phase] || 0, on: true };
+      },
       start: function () {
         var vm = this;
         vm.asking = true;
@@ -409,7 +431,7 @@ write_widget() {
       var cut = server ? server.indexOf(" - ") : -1;
       var sname = server ? (cut > 0 ? server.slice(0, cut) : server) : "", scity = cut > 0 ? server.slice(cut + 3) : "";
       var live = phase === "d" ? P.down : phase === "u" ? P.up : null;
-      var progress = !running ? 0 : phase === "i" ? 3 : phase === "d" ? 5 + 0.45 * (P.pd || 0) : 50 + 0.5 * (P.pu || 0);
+      var bar = vm.bar(phase, P);
       vm.glide(live === null || !vm.open ? null : +live, phase);
       var shown = live === null ? 0 : vm.ease;
       var ang = 135 + sweep(shown);
@@ -513,7 +535,8 @@ write_widget() {
             ]),
             h("p", { staticClass: "wst-msg" }, ["A test uses real data, over 1 GB on a fast connection."]),
             details,
-            h("div", { staticClass: "wst-bar", style: { width: progress + "%", opacity: running ? 1 : 0, background: phase === "u" ? "#a855f7" : "#12c2b5" } })
+            // a new element per part, so the bar starts from the left instead of running backwards
+            h("div", { key: "bar-" + bar.of, staticClass: "wst-bar", style: { width: bar.width + "%", opacity: bar.on ? 1 : 0, background: bar.of === "u" ? "#a855f7" : "#12c2b5" } })
           ])
         ])
       ]);
