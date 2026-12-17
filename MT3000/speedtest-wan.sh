@@ -275,6 +275,9 @@ write_widget() {
     ".wst-tiles{grid-template-columns:repeat(2,184px);gap:16px}.wst-tile{min-height:110px}.wst-unit{padding-right:8px}",
     ".wst-ping em{font-style:normal;font-weight:500;color:#a2a2a2;margin-left:-18px}",
     "@media(max-width:600px){.wst-tiles{grid-template-columns:repeat(2,minmax(0,170px));gap:10px}.wst-tile{min-height:104px}.wst-dlg .wst-num{font-size:42px;padding-right:4px}.wst-unit{padding-right:4px}.wst-ping em{margin-left:-10px}}"
+    ,
+    ".wst-result{display:table;margin:2px auto 0;padding:8px 12px;font-size:13px;color:#339fe0!important;text-decoration:none}",
+    ".wst-result:hover,.wst-result:focus-visible{text-decoration:underline}"
   ].join("");
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
   var last = null, lastAt = 0, waiting = false;
@@ -458,6 +461,7 @@ write_widget() {
       var phase = running ? (P.up !== null || P.dd ? "u" : P.down !== null ? "d" : "i") : "";
       var server = pick(text, /Server:\s*(.+?)(?:\s*\(id: ?\d+\))?\s*\n/), isp = pick(text, /ISP:\s*(.+)/);
       var ip = pick(text, /Public IP:\s*(\S+)/);
+      var link = pick(text, /Result URL:\s*(https:\/\/www\.speedtest\.net\/result\/[\w\/.-]+)/);
       var cut = server ? server.indexOf(" - ") : -1;
       var sname = server ? (cut > 0 ? server.slice(0, cut) : server) : "", scity = cut > 0 ? server.slice(cut + 3) : "";
       var live = phase === "d" ? P.down : phase === "u" ? P.up : null;
@@ -562,6 +566,7 @@ write_widget() {
               ])
             ]),
             h("p", { staticClass: "wst-msg" + (error ? " wst-err" : "") }, [msg]),
+            !running && !error && link ? h("a", { staticClass: "wst-result", attrs: { href: link, target: "_blank", rel: "noopener noreferrer" } }, ["View result on speedtest.net"]) : null,
             h("div", { staticClass: "wst-btns" }, [
               other ? h("button", { staticClass: "wst-go", attrs: { type: "button", disabled: true } }, ["Another test is running"]) : null
             ]),
