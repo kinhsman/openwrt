@@ -248,7 +248,7 @@ write_widget() {
     ".wst-gauge{max-width:280px;margin:40px auto 4px}.wst-foot{gap:8px;margin-top:20px}.wst-who{gap:8px}.wst-who b{font-size:18px}.wst-who small{font-size:13px}.wst-x{width:44px;height:44px}.wst-out{font-size:10px}}"
     ,
     // text in speedtest.net's font and sizes (Avenir when the font can't load), and its GO button
-    ".wst-dlg,.wst-dlg button,.wst-gauge text{font-family:Montserrat,Avenir,'Avenir Next',sans-serif}",
+    ".wst-dlg,.wst-dlg *:not(.wst-num):not(.wst-big):not(.wst-out){font-family:Montserrat,Avenir,'Avenir Next',sans-serif}",
     ".wst-head{color:#a2a2a2}",
     ".wst-tiles{grid-template-columns:repeat(2,140px);gap:14px}",
     ".wst-tile{min-height:98px;padding:9px 9px 8px;border-radius:10px}",
