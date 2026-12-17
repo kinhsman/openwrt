@@ -410,11 +410,12 @@ write_widget() {
         vm.liveTimer = setTimeout(vm.pump, on ? 200 : 400);
       },
       // download and upload each get the whole bar. Ookla often ends a part before
-      // its own percentage reaches 100, so a finished part is shown full for a moment
+      // its own percentage reaches 100, so the end of the test is shown full for a moment.
+      // Between the two parts there is no pause: the bar must change when the upload starts
       bar: function (phase, P) {
         var vm = this, t = Date.now(), b = vm.b || (vm.b = { p: "", at: {} });
         if (phase !== b.p) {
-          if ((b.p === "d" && phase === "u") || (b.p === "u" && !phase)) {
+          if (b.p === "u" && !phase) {
             b.ended = b.p;
             b.hold = t + 700;
             clearTimeout(vm.barTimer);
@@ -423,7 +424,7 @@ write_widget() {
           if (phase === "i") { b.ended = null; b.at = {}; }
           b.p = phase;
         }
-        if (b.ended && t < b.hold && (phase === "u" || !phase)) return { of: b.ended, width: 100, on: true };
+        if (b.ended && t < b.hold && !phase) return { of: b.ended, width: 100, on: true };
         if (!phase) return { of: b.ended || "d", width: b.ended ? 100 : 0, on: false };
         if (phase === "i") return { of: "d", width: 3, on: true };
         var pct = phase === "d" ? P.pd : P.pu;
@@ -454,7 +455,7 @@ write_widget() {
       var text = fresh ? "" : now ? now.text : kept ? kept.text : "";
       var error = !running && pick(text, /\[error\]\s*(.+)/);
       var P = parse(text);
-      var phase = running ? (P.up !== null ? "u" : P.down !== null ? "d" : "i") : "";
+      var phase = running ? (P.up !== null || P.dd ? "u" : P.down !== null ? "d" : "i") : "";
       var server = pick(text, /Server:\s*(.+?)(?:\s*\(id: ?\d+\))?\s*\n/), isp = pick(text, /ISP:\s*(.+)/);
       var ip = pick(text, /Public IP:\s*(\S+)/);
       var cut = server ? server.indexOf(" - ") : -1;
