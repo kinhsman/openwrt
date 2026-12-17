@@ -127,7 +127,10 @@ write_js() {
   var RANGES = [[3600, "1 hour"], [21600, "6 hours"], [DAY, "24 hours"]];
   // seconds per row asked from the router, so a day is about 1000 rows
   var STEPS = { 3600: 5, 21600: 25, 86400: 90 };
-  var samples = [], have = 0, target = "", skew = 0, busy = false, okAt = 0, askedAt = 0, card = null, hover = null;
+  // each range keeps its own rows, so switching shows them at once instead of an empty chart
+  var store = {}, target = "", skew = 0, req = null, card = null, hover = null;
+  function reset() { RANGES.forEach(function (r) { store[r[0]] = { samples: [], loaded: false, askedAt: 0 }; }); }
+  reset();
   var span = +(localStorage.getItem("nh-range") || 0);
   if (!RANGES.some(function (r) { return r[0] === span; })) span = 3600;
 
@@ -138,35 +141,47 @@ write_js() {
   function grid() { return document.querySelector(".network-quality-enabled > .network-quality-metric-grid"); }
   function clock() { return Date.now() / 1000 + skew; }
 
-  function poll(force) {
+  // the range on screen comes first; the others are fetched quietly so a click finds them ready
+  function due(s) { return Date.now() - store[s].askedAt >= (store[s].loaded ? 25000 : 3000); }
+  function poll() {
     var t = token();
-    if (busy || !t || document.hidden || !grid()) return;
-    if (!force && Date.now() - askedAt < 25000) return;
-    busy = true;
-    askedAt = Date.now();
-    if (have !== span) { samples = []; have = span; }
-    var mine = span, since = samples.length ? samples[samples.length - 1][0] : 0;
+    if (!t || document.hidden || !grid()) return;
+    if (req) {
+      // a click must not wait behind a request for another range
+      if (req.span === span || store[span].loaded || !due(span)) return;
+      req.stop.abort();
+    }
+    var mine = due(span) ? span : null;
+    if (mine === null) RANGES.forEach(function (r) { if (mine === null && !store[r[0]].loaded && due(r[0])) mine = r[0]; });
+    if (mine === null) return;
+    var st = store[mine], since = st.samples.length ? st.samples[st.samples.length - 1][0] : 0;
+    st.askedAt = Date.now();
     // plain fetch: a slow or missed reply must not pop up an error on the page
     var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 10000);
-    fetch("/rpc", { method: "POST", signal: stop.signal, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "call", params: [t, "network_history", "get", { since: since, step: STEPS[span], span: span }] }) })
+    var me = req = { span: mine, stop: stop };
+    fetch("/rpc", { method: "POST", signal: stop.signal, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "call", params: [t, "network_history", "get", { since: since, step: STEPS[mine], span: mine }] }) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var r = j.result;
-        if (!r || mine !== span) return;
-        okAt = Date.now();
+        if (!r || req !== me) return;
         skew = r.now - Date.now() / 1000;
-        if (r.target !== target) { samples = []; target = r.target || ""; askedAt = 0; }
+        if ((r.target || "") !== target) {
+          var stale = target !== "";
+          target = r.target || "";
+          if (stale) { reset(); draw(); return; }
+        }
+        st.loaded = true;
         if (Array.isArray(r.samples) && r.samples.length) {
           // the newest row of the last answer may have been unfinished, so it is replaced
           var first = r.samples[0][0];
-          samples = samples.filter(function (s) { return s[0] < first; }).concat(r.samples);
+          st.samples = st.samples.filter(function (s) { return s[0] < first; }).concat(r.samples);
         }
-        var oldest = r.now - span - STEPS[span];
-        samples = samples.filter(function (s) { return s[0] >= oldest; });
-        draw();
+        var oldest = r.now - mine - STEPS[mine];
+        st.samples = st.samples.filter(function (s) { return s[0] >= oldest; });
+        if (mine === span) draw();
       })
       .catch(function () {})
-      .then(function () { clearTimeout(timer); busy = false; });
+      .then(function () { clearTimeout(timer); if (req === me) req = null; });
   }
 
   function two(n) { return n < 10 ? "0" + n : "" + n; }
@@ -210,7 +225,7 @@ write_js() {
     RANGES.forEach(function (r) {
       var b = document.createElement("button");
       b.type = "button"; b.textContent = r[1]; b.setAttribute("data-s", r[0]);
-      b.addEventListener("click", function () { span = r[0]; localStorage.setItem("nh-range", span); hover = null; samples = []; have = span; draw(); poll(true); });
+      b.addEventListener("click", function () { span = r[0]; localStorage.setItem("nh-range", span); hover = null; draw(); poll(); });
       ranges.appendChild(b);
     });
     card.querySelectorAll(".nh-plot").forEach(function (plot) {
@@ -242,7 +257,7 @@ write_js() {
   // rows are { bucket start, average ms, worst ms, gateway ms, worst loss %, average loss % };
   // grouped again so a few hundred points fill the width
   function points(t0, pw) {
-    var raw = samples.filter(function (s) { return s[0] >= t0 - STEPS[span]; });
+    var raw = store[span].samples.filter(function (s) { return s[0] >= t0 - STEPS[span]; });
     var nb = Math.max(20, Math.floor(pw / 3)), sec = span / nb, step = STEPS[span];
     function one(s) { return { t: s[0] + step / 2, a: s[1] > 0 ? s[1] : null, m: s[2] > 0 ? s[2] : null, g: s[3] > 0 ? s[3] : null, l: Math.max(0, s[4]) }; }
     if (sec <= step * 1.5) return raw.map(one);
@@ -277,7 +292,7 @@ write_js() {
     var data = points(t0, pw);
     function x(t) { return L + pw * (t - t0) / span; }
     var peakA = 0, sumG = 0, nG = 0, peakL = 0, sumA = 0, nA = 0, sumL = 0, nL = 0;
-    samples.forEach(function (s) {
+    store[span].samples.forEach(function (s) {
       if (s[0] < t0) return;
       if (s[1] > 0) { peakA = Math.max(peakA, s[2]); sumA += s[1]; nA++; }
       if (s[3] > 0) { sumG += s[3]; nG++; }
@@ -337,7 +352,7 @@ write_js() {
         hhmm(picked.t) + (picked.g ? " &middot; gateway " + picked.g.toFixed(1) + " ms" : "") + (picked.wide && picked.m ? " &middot; worst " + Math.round(picked.m) + " ms" : ""));
       tipL = tip(px, yl(picked.l), H2, LOSS, +picked.l.toFixed(1) + " %", hhmm(picked.t));
     }
-    var empty = data.length ? "" : '<text x="' + (L + pw / 2) + '" y="' + (H1 / 2 + 4) + '" text-anchor="middle" font-size="12" fill="currentColor">Collecting...</text>';
+    var empty = data.length ? "" : '<text x="' + (L + pw / 2) + '" y="' + (H1 / 2 + 4) + '" text-anchor="middle" font-size="12" fill="currentColor">' + (store[span].loaded ? "Collecting..." : "Loading...") + '</text>';
     var barW = Math.max(2, Math.min(8, pw / Math.max(1, Math.min(data.length, 300)) - 1));
     var bars = data.map(function (d) {
       if (d.l <= 0) return "";
@@ -354,9 +369,9 @@ write_js() {
       return '<span><i style="background:' + color + '"></i>' + label + " <b>" + (value === null || value === undefined ? "-" : (value < 10 ? value.toFixed(1) : Math.round(value))) + "</b> " + unit + (extra || "") + "</span>";
     }
     var shownA = picked ? picked.a : nA ? sumA / nA : null, shownG = picked ? picked.g : null;
-    var keys = key(LINE, picked ? "Internet" : "Internet average", shownA, "ms", picked ? "" : '<em style="font-style:normal;opacity:.75">&middot; worst ' + peakA + "</em>");
+    var keys = key(LINE, picked ? "Internet" : "Internet average", shownA, "ms", picked || !nA ? "" : '<em style="font-style:normal;opacity:.75">&middot; worst ' + peakA + "</em>");
     keys += key(GATE, picked ? "Gateway" : "Gateway average", picked ? shownG : nG ? sumG / nG : null, "ms");
-    keys += key(LOSS, picked ? "Loss" : "Loss average", picked ? picked.l : nL ? sumL / nL : null, "%", picked ? "" : '<em style="font-style:normal;opacity:.75">&middot; worst ' + (+peakL.toFixed(1)) + "</em>");
+    keys += key(LOSS, picked ? "Loss" : "Loss average", picked ? picked.l : nL ? sumL / nL : null, "%", picked || !nL ? "" : '<em style="font-style:normal;opacity:.75">&middot; worst ' + (+peakL.toFixed(1)) + "</em>");
     if (picked) keys += "<span>" + hhmm(picked.t) + "</span>";
     card.querySelector(".nh-keys").innerHTML = keys;
   }
@@ -364,10 +379,10 @@ write_js() {
   function tick() {
     if (!place()) return;
     if (!card.querySelector("svg")) draw();
-    poll(false);
+    poll();
   }
   setInterval(tick, 1000);
-  window.addEventListener("hashchange", function () { askedAt = 0; setTimeout(tick, 300); });
+  window.addEventListener("hashchange", function () { store[span].askedAt = 0; setTimeout(tick, 300); });
   window.addEventListener("resize", draw);
 })();
 JS
