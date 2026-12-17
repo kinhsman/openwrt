@@ -268,6 +268,13 @@ write_widget() {
     ".wst-gobtn:hover span{background:#17282c}",
     "@media(max-width:600px){.wst-tiles{grid-template-columns:repeat(2,minmax(0,140px));gap:10px}.wst-tile{min-height:98px;padding:9px 8px 8px;border-radius:10px}.wst-tile .wst-lab{font-size:14px;gap:5px}.wst-num{font-size:38px}.wst-unit{font-size:12px}",
     ".wst-ping{gap:14px;font-size:13px}.wst-ping span{font-size:13px}.wst-who b{font-size:16px}.wst-who small{font-size:13px}.wst-who>svg{width:30px;height:30px}.wst-ready{height:245px;margin:40px auto 4px}}"
+    ,
+    // big numbers in the closest free match to speedtest.net's own thin font, and their result tile size
+    ".wst-dlg .wst-num,.wst-gauge .wst-big{font-family:'Sofia Sans Extra Condensed',WstDigits,'Arial Narrow',sans-serif;font-weight:200}",
+    ".wst-dlg .wst-num{font-size:46px;letter-spacing:1px;color:#d1d1d1;margin:auto 0;padding-right:8px}",
+    ".wst-tiles{grid-template-columns:repeat(2,184px);gap:16px}.wst-tile{min-height:110px}.wst-unit{padding-right:8px}",
+    ".wst-ping em{font-style:normal;font-weight:500;color:#a2a2a2;margin-left:-18px}",
+    "@media(max-width:600px){.wst-tiles{grid-template-columns:repeat(2,minmax(0,170px));gap:10px}.wst-tile{min-height:104px}.wst-dlg .wst-num{font-size:42px;padding-right:4px}.wst-unit{padding-right:4px}.wst-ping em{margin-left:-10px}}"
   ].join("");
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
   var last = null, lastAt = 0, waiting = false;
@@ -323,8 +330,8 @@ write_widget() {
     return h("svg", { attrs: { width: w, height: w, viewBox: "0 0 24 24", fill: "none", "stroke-width": sw, "stroke-linecap": "round", "stroke-linejoin": "round" } }, kids);
   }
   // a ringed icon: down and up arrows, ping, person, server
-  function icon(h, name, w, sw, off) {
-    var c = off ? "#7a7a84" : COLOR[name] || COLOR.g, ring = h("circle", { attrs: { cx: 12, cy: 12, r: 10.5, stroke: c } });
+  function icon(h, name, w, sw, off, color) {
+    var c = off ? "#7a7a84" : color || COLOR[name] || COLOR.g, ring = h("circle", { attrs: { cx: 12, cy: 12, r: 10.5, stroke: c } });
     function p(d) { return h("path", { attrs: { d: d, stroke: c } }); }
     var shapes = {
       d: [p("M12 7v10M8 13l4 4 4-4")],
@@ -468,7 +475,7 @@ write_widget() {
           h("span", { staticClass: "wst-unit" }, ["Mbps"])
         ]);
       }
-      function lat(which, v) { return h("span", [icon(h, which, 20), v === null ? "--" : String(Math.round(+v))]); }
+      function lat(which, v) { return h("span", [icon(h, "p", 20, 0, false, COLOR[which]), v === null ? "--" : String(Math.round(+v))]); }
       var gid = "wstg-" + kind, R = 165, CX = 200, CY = 190;
       function pt(deg, r) { var t = deg * Math.PI / 180; return [CX + r * Math.cos(t), CY + r * Math.sin(t)]; }
       var a0 = pt(135, R), a1 = pt(45, R);
@@ -504,7 +511,7 @@ write_widget() {
         h("g", { staticClass: "wst-needle", style: { transform: "translate(" + CX + "px," + CY + "px) rotate(" + ang.toFixed(2) + "deg)" } }, [
           h("polygon", { attrs: { points: "0,-11 106,-3.5 106,3.5 0,11", fill: "url(#" + gid + "n)" } })
         ]),
-        h("text", { staticClass: "wst-big", attrs: { x: 200, y: 300, "text-anchor": "middle", "font-size": 44, "font-weight": 200, fill: "#e6e6ea" } }, [live === null ? "--" : shown.toFixed(2)]),
+        h("text", { staticClass: "wst-big", attrs: { x: 200, y: 300, "text-anchor": "middle", "font-size": 50, "font-weight": 200, fill: "#e6e6ea" } }, [live === null ? "--" : shown.toFixed(2)]),
         h("g", { attrs: { transform: "translate(150 318)", opacity: 0.55 } }, [icon(h, phase === "u" ? "u" : "d", 22, 0, !phase || phase === "i")]),
         h("text", { attrs: { x: 180, y: 335, "font-size": 20, fill: "#5f5f69" } }, ["Mbps"])
       ]);
@@ -520,7 +527,7 @@ write_widget() {
       var details = vm.details && text ? h("pre", { staticClass: "wst-out" }, [text]) : null;
       return h("div", [
         h("style", [CSS]),
-        vm.open ? h("link", { attrs: { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" } }) : null,
+        vm.open ? h("link", { attrs: { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Sofia+Sans+Extra+Condensed:wght@200&display=swap" } }) : null,
         h("button", {
           staticClass: "wst-open", attrs: { type: "button", title: "Speedtest", "aria-label": "Speedtest " + TITLES[kind] },
           on: { click: function (e) { e.stopPropagation(); vm.open = true; vm.poll(true); } }
@@ -543,7 +550,7 @@ write_widget() {
               tile("d", "Download", phase !== "d" ? P.down : null),
               tile("u", "Upload", phase !== "u" ? P.up : null)
             ]),
-            h("div", { staticClass: "wst-ping" }, ["Ping ms", lat("p", P.idle), lat("d", P.dl), lat("u", P.ul)]),
+            h("div", { staticClass: "wst-ping" }, ["Ping", h("em", ["ms"]), lat("p", P.idle), lat("d", P.dl), lat("u", P.ul)]),
             stage,
             h("div", { staticClass: "wst-foot" }, [
               h("div", { staticClass: "wst-who wst-l" }, [
