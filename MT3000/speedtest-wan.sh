@@ -226,8 +226,6 @@ write_widget() {
     ".wst-gauge{display:block;width:100%;max-width:300px;margin:60px auto 6px}",
     ".wst-gauge text{font-family:inherit}",
     ".wst-gauge .wst-big{font-family:WstDigits,'Arial Narrow',sans-serif}",
-    ".wst-needle{transition:transform .12s linear}",
-    ".wst-fill{transition:stroke-dasharray .12s linear}",
     ".wst-foot{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:26px}",
     ".wst-who{display:flex;align-items:center;gap:10px;min-width:0}",
     ".wst-who b{display:block;font-size:21px;font-weight:300;letter-spacing:.3px;color:#f2f2f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
@@ -320,10 +318,29 @@ write_widget() {
   return {
     name: "WanSpeed",
     props: { kind: String },
-    data: function () { return { s: null, open: false, asking: false }; },
+    data: function () { return { s: null, open: false, asking: false, ease: 0 }; },
     created: function () { this.poll(true); },
-    beforeDestroy: function () { this.gone = true; clearTimeout(this.timer); },
+    beforeDestroy: function () { this.gone = true; clearTimeout(this.timer); cancelAnimationFrame(this.raf); },
     methods: {
+      // readings arrive only a few times a second (fewer from far away), so the
+      // number, needle and dial glide towards the newest one on every frame
+      glide: function (aim, phase) {
+        var vm = this, at = 0;
+        vm.aim = aim;
+        vm.aimPhase = phase;
+        if (aim === null || vm.raf) return;
+        var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        function frame(t) {
+          if (vm.gone || vm.aim === null) { vm.raf = 0; vm.ease = 0; return; }
+          if (vm.easePhase !== vm.aimPhase) { vm.easePhase = vm.aimPhase; vm.ease = 0; }
+          var k = still ? 1 : 1 - Math.exp(-Math.min(100, at ? t - at : 16) / 220);
+          var v = vm.ease + (vm.aim - vm.ease) * k;
+          vm.ease = Math.abs(vm.aim - v) < 0.01 ? vm.aim : v;
+          at = t;
+          vm.raf = requestAnimationFrame(frame);
+        }
+        vm.raf = requestAnimationFrame(frame);
+      },
       poll: function (fresh) {
         var vm = this;
         clearTimeout(vm.timer);
@@ -376,7 +393,9 @@ write_widget() {
       var sname = server ? (cut > 0 ? server.slice(0, cut) : server) : "", scity = cut > 0 ? server.slice(cut + 3) : "";
       var live = phase === "d" ? P.down : phase === "u" ? P.up : null;
       var progress = !running ? 0 : phase === "i" ? 3 : phase === "d" ? 5 + 0.45 * (P.pd || 0) : 50 + 0.5 * (P.pu || 0);
-      var ang = 135 + sweep(live === null ? 0 : +live);
+      vm.glide(live === null || !vm.open ? null : +live, phase);
+      var shown = live === null ? 0 : vm.ease;
+      var ang = 135 + sweep(shown);
       var msg = error || (running && phase === "i" ? "Finding the nearest server..." : !running && !server && !error ? "No test yet." : "");
       if (!running && !error && kept && server) msg = "Last test " + (now ? "just now" : ago(kept.age));
       function tile(which, label, value) {
@@ -396,7 +415,7 @@ write_widget() {
       var labels = STOPS.map(function (v, i) {
         var q = pt(135 + i * 33.75, 125);
         return h("text", {
-          attrs: { x: q[0].toFixed(1), y: q[1].toFixed(1), "text-anchor": "middle", "dominant-baseline": "central", "font-size": 19, "font-weight": 700, fill: live !== null && +live >= v ? "#ffffff" : "#55555e" }
+          attrs: { x: q[0].toFixed(1), y: q[1].toFixed(1), "text-anchor": "middle", "dominant-baseline": "central", "font-size": 19, "font-weight": 700, fill: live !== null && shown >= v ? "#ffffff" : "#55555e" }
         }, [String(v)]);
       });
       var gauge = h("svg", { staticClass: "wst-gauge", attrs: { viewBox: "0 0 400 350", role: "img", "aria-label": "Speed dial" } }, [
@@ -416,15 +435,15 @@ write_widget() {
         h("circle", { attrs: { cx: CX, cy: CY, r: 150, fill: "#0b0b0b" } }),
         // a soft glow inside the dial, only beside the lit part of the arc
         h("g", { attrs: { "clip-path": "url(#" + gid + "c)" } }, [
-          h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 100, pathLength: 270, opacity: 0.28, filter: "url(#" + gid + "b)", "stroke-dasharray": sweep(live === null ? 0 : +live).toFixed(2) + " 400" } })
+          h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 100, pathLength: 270, opacity: 0.28, filter: "url(#" + gid + "b)", "stroke-dasharray": sweep(shown).toFixed(2) + " 400" } })
         ]),
         h("path", { attrs: { d: arc, fill: "none", stroke: "#23232f", "stroke-width": 30 } }),
-        h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 30, pathLength: 270, "stroke-dasharray": sweep(live === null ? 0 : +live).toFixed(2) + " 400" } }),
+        h("path", { staticClass: "wst-fill", attrs: { d: arc, fill: "none", stroke: "url(#" + gid + ")", "stroke-width": 30, pathLength: 270, "stroke-dasharray": sweep(shown).toFixed(2) + " 400" } }),
         h("g", labels),
         h("g", { staticClass: "wst-needle", style: { transform: "translate(" + CX + "px," + CY + "px) rotate(" + ang.toFixed(2) + "deg)" } }, [
           h("polygon", { attrs: { points: "0,-11 106,-3.5 106,3.5 0,11", fill: "url(#" + gid + "n)" } })
         ]),
-        h("text", { staticClass: "wst-big", attrs: { x: 200, y: 300, "text-anchor": "middle", "font-size": 44, "font-weight": 200, fill: "#e6e6ea" } }, [live === null ? "--" : (+live).toFixed(2)]),
+        h("text", { staticClass: "wst-big", attrs: { x: 200, y: 300, "text-anchor": "middle", "font-size": 44, "font-weight": 200, fill: "#e6e6ea" } }, [live === null ? "--" : shown.toFixed(2)]),
         h("g", { attrs: { transform: "translate(150 318)", opacity: 0.55 } }, [icon(h, phase === "u" ? "u" : "d", 22, 0, !phase || phase === "i")]),
         h("text", { attrs: { x: 180, y: 335, "font-size": 20, fill: "#5f5f69" } }, ["Mbps"])
       ]);
