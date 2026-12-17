@@ -465,7 +465,6 @@ write_widget() {
       var shown = live === null ? 0 : vm.ease;
       var ang = 135 + sweep(shown);
       var msg = error || (running && phase === "i" ? "Finding the nearest server..." : !running && !server && !error ? "No test yet." : "");
-      if (!running && !error && kept && server) msg = "Last test " + (now ? "just now" : ago(kept.age));
       function tile(which, label, value) {
         // the icon lights up once its part has started
         var lit = value !== null || phase === which;
@@ -524,7 +523,6 @@ write_widget() {
         h("div", { staticClass: "wst-ring" }),
         h("button", { staticClass: "wst-gobtn", attrs: { type: "button", "aria-label": "Start speed test" }, on: { click: vm.start } }, [h("span", ["GO"])])
       ]) : gauge;
-      var details = vm.details && text ? h("pre", { staticClass: "wst-out" }, [text]) : null;
       return h("div", [
         h("style", [CSS]),
         vm.open ? h("link", { attrs: { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Sofia+Sans+Extra+Condensed:wght@200&display=swap" } }) : null,
@@ -564,11 +562,8 @@ write_widget() {
             ]),
             h("p", { staticClass: "wst-msg" + (error ? " wst-err" : "") }, [msg]),
             h("div", { staticClass: "wst-btns" }, [
-              other ? h("button", { staticClass: "wst-go", attrs: { type: "button", disabled: true } }, ["Another test is running"]) : null,
-              text ? h("button", { staticClass: "wst-link", attrs: { type: "button" }, on: { click: function () { vm.details = !vm.details; } } }, [vm.details ? "Hide details" : "Details"]) : null
+              other ? h("button", { staticClass: "wst-go", attrs: { type: "button", disabled: true } }, ["Another test is running"]) : null
             ]),
-            h("p", { staticClass: "wst-msg" }, ["A test uses real data, over 1 GB on a fast connection."]),
-            details,
             // a new element per part, so the bar starts from the left instead of running backwards
             h("div", { key: "bar-" + bar.of, staticClass: "wst-bar", style: { width: bar.width + "%", opacity: bar.on ? 1 : 0, background: bar.of === "u" ? "#a855f7" : "#12c2b5" } })
           ])
