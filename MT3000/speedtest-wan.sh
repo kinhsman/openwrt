@@ -250,9 +250,9 @@ write_widget() {
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
   var last = null, lastAt = 0, waiting = false;
 
-  function rpc(method, args) {
+  function rpc(method, args, timeout) {
     // the test fills the line, so give replies longer than the page's usual 10 s
-    return window.$rpcRequest("call", ["sid", "speedtest_wan", method, args || {}], { timeout: 30000 });
+    return window.$rpcRequest("call", ["sid", "speedtest_wan", method, args || {}], { timeout: timeout || 30000 });
   }
   // the four cards share one answer instead of each asking the router
   function status(fresh) {
@@ -319,8 +319,8 @@ write_widget() {
     name: "WanSpeed",
     props: { kind: String },
     data: function () { return { s: null, open: false, asking: false, ease: 0 }; },
-    created: function () { this.poll(true); },
-    beforeDestroy: function () { this.gone = true; clearTimeout(this.timer); cancelAnimationFrame(this.raf); },
+    created: function () { this.poll(true); this.pump(); },
+    beforeDestroy: function () { this.gone = true; clearTimeout(this.timer); clearTimeout(this.liveTimer); cancelAnimationFrame(this.raf); },
     methods: {
       // readings arrive only a few times a second (fewer from far away), so the
       // number, needle and dial glide towards the newest one on every frame
@@ -341,27 +341,44 @@ write_widget() {
         }
         vm.raf = requestAnimationFrame(frame);
       },
+      mine: function () { var n = this.s && this.s.now; return !!(n && n.running && n.kind === this.kind); },
+      // the full check: what is connected, the last results, a stuck lock
       poll: function (fresh) {
         var vm = this;
         clearTimeout(vm.timer);
-        function mine() { return vm.s && vm.s.now && vm.s.now.running && vm.s.now.kind === vm.kind; }
         function next() {
-          if (vm.gone) return;
-          // Ookla redraws about 10 times a second, so follow it that closely
-          vm.timer = setTimeout(vm.poll, vm.open && mine() ? 120 : 5000);
+          if (!vm.gone) { clearTimeout(vm.timer); vm.timer = setTimeout(vm.poll, 5000); }
         }
-        // while the window is open on a running test, ask only for the test's screen;
-        // every 5 seconds do the full check, which also notices a stuck lock
-        if (!fresh && vm.open && mine() && Date.now() - (vm.fullAt || 0) < 5000) {
-          rpc("get_live").then(function (l) {
-            if (!l.now) return;
-            vm.s = { up: vm.s.up, last: vm.s.last, now: l.now };
-            if (!l.now.running) { vm.fullAt = 0; return status(true).then(function (s) { vm.s = s; }); }
-          }).then(next, next);
-          return;
+        status(fresh).then(function (s) {
+          // while the window follows a running test, pump() has the newer screen
+          if (vm.open && vm.mine() && s.now && s.now.running && s.now.kind === vm.kind) s = { up: s.up, last: s.last, now: vm.s.now };
+          vm.s = s;
+          next();
+        }).catch(next);
+      },
+      // the running test's screen. Asked on a clock instead of one reply after
+      // another: a test fills the line, and a single reply that gets held up
+      // would otherwise freeze the dial until it arrives. Late replies are dropped.
+      pump: function () {
+        var vm = this;
+        if (vm.gone) return;
+        var on = vm.open && vm.s && (vm.mine() || vm.asking);
+        vm.flying = vm.flying || 0;
+        if (on && vm.flying < 3) {
+          var n = vm.sent = (vm.sent || 0) + 1;
+          vm.flying++;
+          rpc("get_live", null, 8000).then(function (l) {
+            vm.flying--;
+            if (vm.gone || n <= (vm.seen || 0) || !l.now || l.now.kind !== vm.kind) return;
+            vm.seen = n;
+            if (l.now.running) vm.s = { up: vm.s.up, last: vm.s.last, now: l.now };
+            else if (vm.mine() && !vm.ending) {
+              vm.ending = true;
+              status(true).then(function (s) { vm.s = s; vm.ending = false; }, function () { vm.ending = false; });
+            }
+          }, function () { vm.flying--; });
         }
-        vm.fullAt = Date.now();
-        status(fresh).then(function (s) { vm.s = s; next(); }).catch(next);
+        vm.liveTimer = setTimeout(vm.pump, on ? 200 : 400);
       },
       start: function () {
         var vm = this;
