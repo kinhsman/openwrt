@@ -261,7 +261,8 @@ write_js() {
     var nb = Math.max(20, Math.floor(pw / 3)), sec = span / nb, step = STEPS[span];
     function one(s) { return { t: s[0] + step / 2, a: s[1] > 0 ? s[1] : null, m: s[2] > 0 ? s[2] : null, g: s[3] > 0 ? s[3] : null, l: Math.max(0, s[4]) }; }
     if (sec <= step * 1.5) return raw.map(one);
-    var out = [], cur = null, idx = -1;
+    // the oldest rows can start just before t0, which is bucket -1, so no number can mean "none yet"
+    var out = [], cur = null, idx = null;
     raw.forEach(function (s) {
       var i = Math.floor((s[0] - t0) / sec);
       if (i !== idx) { cur = { t: 0, a: 0, an: 0, m: 0, g: 0, gn: 0, l: 0, n: 0 }; out.push(cur); idx = i; }
