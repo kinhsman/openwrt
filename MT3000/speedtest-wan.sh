@@ -246,6 +246,28 @@ write_widget() {
     "@media(max-width:600px){.wst-body{padding:6px 12px 28px}.wst-tiles{grid-template-columns:1fr 1fr;gap:10px}.wst-tile{min-height:104px;padding:8px 10px 7px;border-radius:16px}",
     ".wst-tile .wst-lab{font-size:15px;gap:6px}.wst-num{font-size:44px}.wst-unit{font-size:13px;margin-top:2px}.wst-ping{gap:16px;font-size:13px;margin-top:12px}.wst-ping span{font-size:15px;gap:5px}",
     ".wst-gauge{max-width:280px;margin:40px auto 4px}.wst-foot{gap:8px;margin-top:20px}.wst-who{gap:8px}.wst-who b{font-size:18px}.wst-who small{font-size:13px}.wst-x{width:44px;height:44px}.wst-out{font-size:10px}}"
+    ,
+    // text in speedtest.net's font and sizes (Avenir when the font can't load), and its GO button
+    ".wst-dlg,.wst-dlg button,.wst-gauge text{font-family:Montserrat,Avenir,'Avenir Next',sans-serif}",
+    ".wst-head{color:#a2a2a2}",
+    ".wst-tiles{grid-template-columns:repeat(2,140px);gap:14px}",
+    ".wst-tile{min-height:98px;padding:9px 9px 8px;border-radius:10px}",
+    ".wst-tile .wst-lab{font-size:16px;gap:6px;color:#d1d1d1}.wst-tile .wst-lab svg{width:16px;height:16px}",
+    ".wst-num{font-size:40px}.wst-unit{font-size:12px;margin-top:2px;color:#a2a2a2}",
+    ".wst-ping{gap:22px;font-size:14px;color:#d1d1d1}.wst-ping span{font-size:14px;color:#d1d1d1;gap:5px}.wst-ping svg{width:16px;height:16px}",
+    ".wst-who b{font-size:18px;font-weight:400;letter-spacing:0}.wst-who small{font-weight:400;color:#a2a2a2}.wst-who>svg{width:32px;height:32px}",
+    ".wst-msg,.wst-link{font-size:12px;color:#a2a2a2}",
+    ".wst-ready{display:grid;place-items:center;height:262px;margin:60px auto 6px}",
+    ".wst-ready>*{grid-area:1/1}",
+    ".wst-ring{box-sizing:border-box;width:180px;height:180px;border-radius:50%;border:2px solid #26c5dd;opacity:0;pointer-events:none;animation:wst-ring 3.55s linear infinite}",
+    "@keyframes wst-ring{0%{opacity:0;transform:scale(1)}12.5%{transform:scale(.995)}16.667%{opacity:1}50%{opacity:0;transform:scale(1.3)}100%{opacity:0;transform:none}}",
+    "@media(prefers-reduced-motion:reduce){.wst-ring{animation:none}}",
+    ".wst-gobtn{position:relative;box-sizing:border-box;width:180px;height:180px;padding:2px;border:0;border-radius:50%;background:linear-gradient(#2de5d1,#1fa4e9);cursor:pointer;outline:none}",
+    ".wst-gobtn:focus-visible{box-shadow:0 0 0 3px rgba(38,197,221,.4)}",
+    ".wst-gobtn span{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;background:#121212;color:#fff;font-size:40px;font-weight:500;transition:background .2s}",
+    ".wst-gobtn:hover span{background:#17282c}",
+    "@media(max-width:600px){.wst-tiles{grid-template-columns:repeat(2,minmax(0,140px));gap:10px}.wst-tile{min-height:98px;padding:9px 8px 8px;border-radius:10px}.wst-tile .wst-lab{font-size:14px;gap:5px}.wst-num{font-size:38px}.wst-unit{font-size:12px}",
+    ".wst-ping{gap:14px;font-size:13px}.wst-ping span{font-size:13px}.wst-who b{font-size:16px}.wst-who small{font-size:13px}.wst-who>svg{width:30px;height:30px}.wst-ready{height:245px;margin:40px auto 4px}}"
   ].join("");
   var TITLES = { Cable: "Ethernet", Repeater: "Repeater", Tethering: "Tethering", Modem: "Cellular" };
   var last = null, lastAt = 0, waiting = false;
@@ -489,9 +511,16 @@ write_widget() {
       var gaugeIcon = h("svg", { attrs: { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" } }, [
         h("path", { attrs: { d: "M4 18a9 9 0 1 1 16 0" } }), h("path", { attrs: { d: "M12 14l4-4" } })
       ]);
+      // ready to test: the GO button stands where the dial will be
+      var ready = !running && !other;
+      var stage = ready ? h("div", { staticClass: "wst-ready" }, [
+        h("div", { staticClass: "wst-ring" }),
+        h("button", { staticClass: "wst-gobtn", attrs: { type: "button", "aria-label": "Start speed test" }, on: { click: vm.start } }, [h("span", ["GO"])])
+      ]) : gauge;
       var details = vm.details && text ? h("pre", { staticClass: "wst-out" }, [text]) : null;
       return h("div", [
         h("style", [CSS]),
+        vm.open ? h("link", { attrs: { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" } }) : null,
         h("button", {
           staticClass: "wst-open", attrs: { type: "button", title: "Speedtest", "aria-label": "Speedtest " + TITLES[kind] },
           on: { click: function (e) { e.stopPropagation(); vm.open = true; vm.poll(true); } }
@@ -515,7 +544,7 @@ write_widget() {
               tile("u", "Upload", phase !== "u" ? P.up : null)
             ]),
             h("div", { staticClass: "wst-ping" }, ["Ping ms", lat("p", P.idle), lat("d", P.dl), lat("u", P.ul)]),
-            gauge,
+            stage,
             h("div", { staticClass: "wst-foot" }, [
               h("div", { staticClass: "wst-who wst-l" }, [
                 h("div", [h("b", [isp || "--"]), h("small", [ip || ""])]),
@@ -528,9 +557,7 @@ write_widget() {
             ]),
             h("p", { staticClass: "wst-msg" + (error ? " wst-err" : "") }, [msg]),
             h("div", { staticClass: "wst-btns" }, [
-              h("button", {
-                staticClass: "wst-go", attrs: { type: "button", disabled: running || other }, on: { click: vm.start }
-              }, [running ? "Testing..." : other ? "Another test is running" : text ? "Test again" : "Start test"]),
+              other ? h("button", { staticClass: "wst-go", attrs: { type: "button", disabled: true } }, ["Another test is running"]) : null,
               text ? h("button", { staticClass: "wst-link", attrs: { type: "button" }, on: { click: function () { vm.details = !vm.details; } } }, [vm.details ? "Hide details" : "Details"]) : null
             ]),
             h("p", { staticClass: "wst-msg" }, ["A test uses real data, over 1 GB on a fast connection."]),
