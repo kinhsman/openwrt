@@ -104,7 +104,9 @@ write_js() {
 
   function poll() {
     var t = token();
-    if (busy || !t || document.hidden || !holder()) return;
+    if (busy || !t || document.hidden) return;
+    // the first answer is asked for as soon as the script runs, before the page has drawn its cards
+    if (!holder() && samples.length) return;
     busy = true;
     var since = samples.length ? samples[samples.length - 1][0] : 0;
     // plain fetch: a slow or missed reply must not pop up an error on the page.
@@ -254,13 +256,23 @@ write_js() {
   }
 
   function tick() {
-    if (!place()) return;
-    if (!card.querySelector("svg") || Date.now() - okAt > 10000) draw();
+    if (place() && (!card.querySelector("svg") || Date.now() - okAt > 10000)) draw();
     poll();
   }
   setInterval(tick, 1000);
-  window.addEventListener("hashchange", function () { setTimeout(tick, 300); });
+  // the chart goes in the moment the page has drawn its cards, not on the next timer beat
+  var raf = 0;
+  new MutationObserver(function () {
+    if (raf) return;
+    raf = requestAnimationFrame(function () {
+      raf = 0;
+      var box = holder();
+      if (box && box.querySelector(".card-item") && (!card || card.nextSibling !== box)) tick();
+    });
+  }).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("hashchange", tick);
   window.addEventListener("resize", draw);
+  tick();
 })();
 JS
 }
