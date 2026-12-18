@@ -33,8 +33,13 @@ How it works, the same in every script:
 
 A new add-on is not finished without it. Copy the `self_update` block from any existing script, and add `--update` to the usage line, the usage comment at the top and the readme section.
 
-## 7. Push, then check the live file
-After a change: commit, push, then check the file as GitHub serves it. Install on the router from GitHub with the readme line, as a user would. Do not leave a hand-copied version running on the router.
+## 7. Claude updates the router with `--update`, nothing else
+When Claude updates an add-on on the router, it always runs `sh /etc/<add-on>/<add-on>.sh --update`. It never copies files over by hand and never reruns the readme install line for an add-on that is already there. That way every update also tests the flag itself, and a bug in it shows up straight away. If `--update` fails, the script gets fixed and pushed; it is not worked around.
+
+The one exception is the first time: an add-on that is not on the router yet, or a copy so old it has no `--update`, is installed once with its readme install line. After that it is `--update` every time.
+
+## 8. Push, check, then update the router
+After a change: commit, push, check the file as GitHub serves it (GitHub's raw links can show an older copy for a few minutes, so compare against the commit if they differ), then run `--update` on the router and check the result there. Do not leave a hand-copied version running on the router.
 
 ## Related
 - The GoodCloud removal script exists twice: `scripts/remove-goodcloud.sh` in this repo and the fork `kinhsman/glinet-remove-goodcloud`. A change goes to both.
