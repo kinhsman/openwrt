@@ -26,7 +26,12 @@ Each add-on has a section in [README.md](README.md) saying what it does in plain
 sh /etc/<add-on>/<add-on>.sh --update
 ```
 
-Status: no script has `--update` yet. They take plain words (`check`, `install`, `uninstall`) and `update-tailscale.sh` has an `update` word that updates Tailscale itself, not the script. Adding the flag to all of them is still to do.
+How it works, the same in every script:
+- It downloads the script to `/tmp` first and checks that it came down whole (starts as a shell script, ends with the closing `esac`, passes `sh -n`). If the download fails or is cut short, nothing on the router is changed.
+- It then runs the script's own install action from the new copy, which also replaces the copy in `/etc/<add-on>/`. Running it when already on the latest version just applies it again.
+- `update-tailscale.sh` is the one that differs: `--update` there refreshes the script, its boot hook and the Update button, and does not swap or restart Tailscale. Updating Tailscale itself is still `sh /etc/update-tailscale/update-tailscale.sh`.
+
+A new add-on is not finished without it. Copy the `self_update` block from any existing script, and add `--update` to the usage line, the usage comment at the top and the readme section.
 
 ## 7. Push, then check the live file
 After a change: commit, push, then check the file as GitHub serves it. Install on the router from GitHub with the readme line, as a user would. Do not leave a hand-copied version running on the router.

@@ -22,6 +22,7 @@
 #   sh fix-tailscale-watchdog-reboot.sh             apply the patch (default)
 #   sh fix-tailscale-watchdog-reboot.sh check       show patched or not
 #   sh fix-tailscale-watchdog-reboot.sh uninstall   restore the firmware original
+#   sh fix-tailscale-watchdog-reboot.sh --update    get the latest from GitHub and apply it again
 
 TARGET=/usr/bin/gl_tailscale
 ORIG="$TARGET.orig"
@@ -63,6 +64,27 @@ EOF
     printf '\n%s\n%s\n%s\n%s\n' "$APP" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST" || return 1
 }
 
+# --update: fetch the newest version of this script from GitHub, check that it
+# came down whole, then run its install again from it. If the download fails or
+# is cut short, nothing is changed. The same block is in every script of this folder.
+SELF_URL="https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/fix-tailscale-watchdog-reboot.sh"
+self_update() {
+    new="/tmp/fix-tailscale-watchdog-reboot.sh.new"
+    echo "Getting the latest fix-tailscale-watchdog-reboot.sh from GitHub..."
+    if ! wget -qO "$new" "$SELF_URL"; then
+        rm -f "$new"; echo "Could not download it, nothing changed."; return 1
+    fi
+    if ! head -n 1 "$new" | grep -q '^#!/bin/sh' || ! tail -n 1 "$new" | grep -q '^esac' \
+        || ! sh -n "$new" 2>/dev/null; then
+        rm -f "$new"; echo "The download is not a whole script, nothing changed."; return 1
+    fi
+    if cmp -s "$new" "$APP" 2>/dev/null; then echo "Already the latest version, applying it again."
+    else echo "Newer version found."; fi
+    sh "$new" apply; rc=$?
+    rm -f "$new"
+    return $rc
+}
+
 case "${1:-apply}" in
     apply) apply && install_hook ;;
     check) patched && echo "Patched." || echo "Not patched (firmware original)." ;;
@@ -70,5 +92,6 @@ case "${1:-apply}" in
         [ -f "$ORIG" ] && cp "$ORIG" "$TARGET" && echo "Restored firmware original."
         rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST" "$ORIG"
         rmdir "$APP_DIR" 2>/dev/null ;;
-    *) echo "Usage: sh $0 [check|uninstall]"; exit 2 ;;
+    --update) self_update || exit 1 ;;
+    *) echo "Usage: sh $0 [check|uninstall|--update]"; exit 2 ;;
 esac

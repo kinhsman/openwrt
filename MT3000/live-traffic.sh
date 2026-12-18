@@ -6,6 +6,7 @@
 #   sh live-traffic.sh             install (redone after firmware upgrades)
 #   sh live-traffic.sh check       show what is being recorded
 #   sh live-traffic.sh uninstall   remove it
+#   sh live-traffic.sh --update    get the latest from GitHub and install it again
 
 APP_DIR="/etc/live-traffic"
 APP="$APP_DIR/live-traffic.sh"
@@ -316,6 +317,27 @@ EOF
     "$INIT" restart 2>/dev/null        # quiet about "was not running yet"
 }
 
+# --update: fetch the newest version of this script from GitHub, check that it
+# came down whole, then run its install again from it. If the download fails or
+# is cut short, nothing is changed. The same block is in every script of this folder.
+SELF_URL="https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/live-traffic.sh"
+self_update() {
+    new="/tmp/live-traffic.sh.new"
+    echo "Getting the latest live-traffic.sh from GitHub..."
+    if ! wget -qO "$new" "$SELF_URL"; then
+        rm -f "$new"; echo "Could not download it, nothing changed."; return 1
+    fi
+    if ! head -n 1 "$new" | grep -q '^#!/bin/sh' || ! tail -n 1 "$new" | grep -q '^esac' \
+        || ! sh -n "$new" 2>/dev/null; then
+        rm -f "$new"; echo "The download is not a whole script, nothing changed."; return 1
+    fi
+    if cmp -s "$new" "$APP" 2>/dev/null; then echo "Already the latest version, applying it again."
+    else echo "Newer version found."; fi
+    sh "$new" install; rc=$?
+    rm -f "$new"
+    return $rc
+}
+
 case "${1:-install}" in
     install)
         install_all || exit 1
@@ -333,5 +355,6 @@ case "${1:-install}" in
         rm -rf /etc/live-traffic /tmp/live-traffic
         reload_web
         echo "Removed." ;;
-    *) echo "Usage: sh $0 [check|install|uninstall]"; exit 2 ;;
+    --update) self_update || exit 1 ;;
+    *) echo "Usage: sh $0 [check|install|uninstall|--update]"; exit 2 ;;
 esac

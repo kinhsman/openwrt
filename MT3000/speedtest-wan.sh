@@ -6,6 +6,7 @@
 #   sh speedtest-wan.sh             install (redone after firmware upgrades)
 #   sh speedtest-wan.sh check       show what is connected and the last results
 #   sh speedtest-wan.sh uninstall   remove it
+#   sh speedtest-wan.sh --update    get the latest from GitHub and install it again
 #
 # Ookla's program is downloaded from Ookla on the first test and checked against a
 # fixed checksum. It is for personal use: https://www.speedtest.net/about/eula
@@ -640,6 +641,27 @@ EOF
     } >"$KEEP_LIST"
 }
 
+# --update: fetch the newest version of this script from GitHub, check that it
+# came down whole, then run its install again from it. If the download fails or
+# is cut short, nothing is changed. The same block is in every script of this folder.
+SELF_URL="https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/speedtest-wan.sh"
+self_update() {
+    new="/tmp/speedtest-wan.sh.new"
+    echo "Getting the latest speedtest-wan.sh from GitHub..."
+    if ! wget -qO "$new" "$SELF_URL"; then
+        rm -f "$new"; echo "Could not download it, nothing changed."; return 1
+    fi
+    if ! head -n 1 "$new" | grep -q '^#!/bin/sh' || ! tail -n 1 "$new" | grep -q '^esac' \
+        || ! sh -n "$new" 2>/dev/null; then
+        rm -f "$new"; echo "The download is not a whole script, nothing changed."; return 1
+    fi
+    if cmp -s "$new" "$APP" 2>/dev/null; then echo "Already the latest version, applying it again."
+    else echo "Newer version found."; fi
+    sh "$new" install; rc=$?
+    rm -f "$new"
+    return $rc
+}
+
 case "${1:-install}" in
     install)
         install_all || exit 1
@@ -660,5 +682,6 @@ case "${1:-install}" in
         rm -rf /etc/speedtest-wan /tmp/speedtest-wan
         reload_web
         echo "Removed." ;;
-    *) echo "Usage: sh $0 [check|install|uninstall]"; exit 2 ;;
+    --update) self_update || exit 1 ;;
+    *) echo "Usage: sh $0 [check|install|uninstall|--update]"; exit 2 ;;
 esac

@@ -5,7 +5,8 @@ Scripts for GL.iNet firmware 4.x, built and checked on 4.11.4.
 Every script here:
 - is run on the router with one line,
 - stays in place after a reboot, and after a firmware upgrade when "Keep settings" is on,
-- has a one-line undo.
+- has a one-line undo,
+- updates itself with one line (`--update`, in each section below).
 
 If the router has no `wget` with HTTPS support, run `opkg update && opkg install wget` first.
 After installing or undoing, reload the admin panel with Ctrl+F5 (Cmd+Shift+R on a Mac).
@@ -20,6 +21,10 @@ Undo (puts GL's Dynamic DNS back):
 ```sh
 sh /etc/cloudflare-ddns/cloudflare-ddns.sh uninstall
 ```
+Update to the newest version from GitHub:
+```sh
+sh /etc/cloudflare-ddns/cloudflare-ddns.sh --update
+```
 
 ## Copy settings from another AdGuard Home
 Adds a box to Applications > AdGuard Home: type your other AdGuard Home's address and login, then "Save and sync", with an optional hourly repeat. It copies DNS servers and names, shortcuts (DNS rewrites) and, only if you turn it on, custom blocking rules. Blocklists on this router are left alone. Each change is checked first and undone if DNS stops working. AdGuard restarts only when something changed.
@@ -30,6 +35,10 @@ wget -qO /tmp/as.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT30
 Undo (removes the box and puts AdGuard's earlier settings back):
 ```sh
 sh /etc/adguard-sync/adguard-sync.sh uninstall
+```
+Update to the newest version from GitHub:
+```sh
+sh /etc/adguard-sync/adguard-sync.sh --update
 ```
 
 ## Live traffic chart
@@ -42,6 +51,10 @@ Undo (removes the chart and stops the recording):
 ```sh
 sh /etc/live-traffic/live-traffic.sh uninstall
 ```
+Update to the newest version from GitHub:
+```sh
+sh /etc/live-traffic/live-traffic.sh --update
+```
 
 ## History chart on the Network Quality page
 Adds a History card to the Network Quality page: latency and packet loss to the address that page checks (the "Internet reachability target"), for the last hour, 6 hours or day, with the WAN gateway latency as a second line. Hover or touch the chart for the exact value and time; on the 6 hour and 24 hour views a thin line marks the worst reading in each stretch, so short spikes are not averaged away. The loss scale is stretched at the low end (labels 0, 1, 5, 25 and 100 %, spaced as on GL.iNet and UniFi style charts) so a small blip stays visible. It sends no pings of its own. The Network Quality service already pings that address every second; this only writes down its answer every 5 seconds (measured cost: about 0.2% of the processor). The router keeps about a day of it in memory (about 0.6 MB, no flash wear), so the chart is already full when the page opens, on any device; it starts empty after a reboot. Every 30 seconds it also prepares the 6 hour and 24 hour views (about 40 ms of work), so the router answers the page in about 18 ms instead of 150 to 270 ms. If you change the target on the page, the chart starts a fresh history for the new address.
@@ -52,6 +65,10 @@ wget -qO /tmp/nh.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT30
 Undo (removes the chart and stops the recording):
 ```sh
 sh /etc/network-history/network-history.sh uninstall
+```
+Update to the newest version from GitHub:
+```sh
+sh /etc/network-history/network-history.sh --update
 ```
 
 ## Speedtest on each connection
@@ -64,6 +81,10 @@ Undo (removes the buttons):
 ```sh
 sh /etc/speedtest-wan/speedtest-wan.sh uninstall
 ```
+Update to the newest version from GitHub:
+```sh
+sh /etc/speedtest-wan/speedtest-wan.sh --update
+```
 
 ## Update Tailscale to the latest
 Replaces the firmware's Tailscale with the latest stable release, checks the download, and goes back if it does not come online. Also adds a Version row to the Tailscale page, with an Update button when a newer release is out.
@@ -74,6 +95,10 @@ wget -qO /tmp/ut.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT30
 Undo (goes back to the firmware's Tailscale):
 ```sh
 sh /etc/update-tailscale/update-tailscale.sh uninstall
+```
+Update to the newest version from GitHub:
+```sh
+sh /etc/update-tailscale/update-tailscale.sh --update
 ```
 
 ## Type your own WAN MAC address
@@ -86,6 +111,10 @@ Undo (puts the original menu back):
 ```sh
 sh /etc/custom-mac/custom-mac.sh uninstall
 ```
+Update to the newest version from GitHub:
+```sh
+sh /etc/custom-mac/custom-mac.sh --update
+```
 
 ## Remove features you do not use
 Removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control, and hides Data Statistics and Network Storage. The OpenVPN client and QoS stay.
@@ -97,6 +126,10 @@ Undo (puts the features back from the firmware's own copy, then reboot):
 ```sh
 sh /etc/trim-features/trim-features.sh uninstall
 ```
+Update to the newest version from GitHub:
+```sh
+sh /etc/trim-features/trim-features.sh --update
+```
 
 ## Make the Default theme follow your phone or computer
 The admin panel theme "Default" stays light, and switches to the firmware's Dark colours when the device you open it on is in dark mode. Classic and Dark in the theme menu are unchanged.
@@ -107,6 +140,10 @@ wget -qO /tmp/st.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT30
 Undo (puts the original Default theme back):
 ```sh
 sh /etc/system-theme/system-theme.sh uninstall
+```
+Update to the newest version from GitHub:
+```sh
+sh /etc/system-theme/system-theme.sh --update
 ```
 
 ## A shell window in the admin panel
@@ -120,6 +157,10 @@ wget -qO /tmp/wt.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT30
 Undo (removes the page and any open shell):
 ```sh
 sh /etc/web-terminal/web-terminal.sh uninstall
+```
+Update to the newest version from GitHub:
+```sh
+sh /etc/web-terminal/web-terminal.sh --update
 ```
 
 ## Remove GoodCloud and AstroWarp

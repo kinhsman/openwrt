@@ -6,6 +6,7 @@
 #   sh trim-features.sh check      report only, changes nothing (default)
 #   sh trim-features.sh install    remove, and redo it after firmware upgrades
 #   sh trim-features.sh uninstall  put everything back
+#   sh trim-features.sh --update   get the latest from GitHub and install it again
 #
 # Built against firmware 4.11.4. The OpenVPN client, QoS and the traffic engine
 # that QoS shares with Content Filter are left alone.
@@ -121,6 +122,27 @@ EOF
 
 command -v opkg >/dev/null || { echo "opkg not found: run this on the router."; exit 1; }
 
+# --update: fetch the newest version of this script from GitHub, check that it
+# came down whole, then run its install again from it. If the download fails or
+# is cut short, nothing is changed. The same block is in every script of this folder.
+SELF_URL="https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/trim-features.sh"
+self_update() {
+    new="/tmp/trim-features.sh.new"
+    echo "Getting the latest trim-features.sh from GitHub..."
+    if ! wget -qO "$new" "$SELF_URL"; then
+        rm -f "$new"; echo "Could not download it, nothing changed."; return 1
+    fi
+    if ! head -n 1 "$new" | grep -q '^#!/bin/sh' || ! tail -n 1 "$new" | grep -q '^esac' \
+        || ! sh -n "$new" 2>/dev/null; then
+        rm -f "$new"; echo "The download is not a whole script, nothing changed."; return 1
+    fi
+    if cmp -s "$new" "$APP" 2>/dev/null; then echo "Already the latest version, applying it again."
+    else echo "Newer version found."; fi
+    sh "$new" install; rc=$?
+    rm -f "$new"
+    return $rc
+}
+
 case "${1:-check}" in
     check) show_status ;;
     install) install_hook; do_remove ;;
@@ -134,5 +156,6 @@ case "${1:-check}" in
         done
         restore_packages
         echo "Everything is back. Reboot the router to finish." ;;
-    *) echo "Usage: sh $0 [check|install|uninstall]"; exit 2 ;;
+    --update) self_update || exit 1 ;;
+    *) echo "Usage: sh $0 [check|install|uninstall|--update]"; exit 2 ;;
 esac

@@ -7,6 +7,7 @@
 #   sh update-tailscale.sh check       show installed and latest versions
 #   sh update-tailscale.sh button      only add the Update button
 #   sh update-tailscale.sh uninstall   go back to the firmware's own Tailscale
+#   sh update-tailscale.sh --update    get the latest of this script from GitHub (Tailscale itself is not touched)
 #
 # The download is checksum checked. If Tailscale does not come back online after
 # the switch, the previous version is put back.
@@ -226,6 +227,27 @@ update() {
     exit $rc
 }
 
+# --update: fetch the newest version of this script from GitHub, check that it
+# came down whole, then run its install again from it. If the download fails or
+# is cut short, nothing is changed. The same block is in every script of this folder.
+SELF_URL="https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/update-tailscale.sh"
+self_update() {
+    new="/tmp/update-tailscale.sh.new"
+    echo "Getting the latest update-tailscale.sh from GitHub..."
+    if ! wget -qO "$new" "$SELF_URL"; then
+        rm -f "$new"; echo "Could not download it, nothing changed."; return 1
+    fi
+    if ! head -n 1 "$new" | grep -q '^#!/bin/sh' || ! tail -n 1 "$new" | grep -q '^esac' \
+        || ! sh -n "$new" 2>/dev/null; then
+        rm -f "$new"; echo "The download is not a whole script, nothing changed."; return 1
+    fi
+    if cmp -s "$new" "$APP" 2>/dev/null; then echo "Already the latest version, applying it again."
+    else echo "Newer version found."; fi
+    sh "$new" button; rc=$?
+    rm -f "$new"
+    return $rc
+}
+
 case "${1:-update}" in
     update) update ;;
     button) install_hook ;;
@@ -240,5 +262,6 @@ case "${1:-update}" in
         ( trap '' HUP INT; install_from "/rom$BIN" && restart ) >"$LOG" 2>&1 </dev/null &
         wait $!
         echo "Back to the firmware's Tailscale $(current)." ;;
-    *) echo "Usage: sh $0 [check|button|uninstall]"; exit 2 ;;
+    --update) self_update || exit 1 ;;
+    *) echo "Usage: sh $0 [check|button|uninstall|--update]"; exit 2 ;;
 esac
