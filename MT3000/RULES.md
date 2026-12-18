@@ -14,7 +14,3 @@ The add-ons and their install lines are in the [readme](README.md).
    `update-tailscale.sh` is the exception: it never touches Tailscale itself.
 7. **Claude updates the router with `--update` only.** Never by copying files. That tests the flag every time. If it fails, fix the script. The first install of a new add-on uses the readme line, once.
 8. **Push, check, then update the router.** Commit, push, check GitHub has it, run `--update`, check the router.
-
-## Also
-- The GoodCloud script lives in two places: `scripts/remove-goodcloud.sh` and the fork `kinhsman/glinet-remove-goodcloud`. Change both.
-- MT3000 only. Not the Mudi 7.
