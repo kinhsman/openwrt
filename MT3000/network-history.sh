@@ -39,7 +39,7 @@ put() {
 # one line each time: epoch, target, internet ms, gateway ms, loss % (-1 = unknown)
 sample() {
     mkdir -p "$RUN_DIR" || exit 1
-    n=0
+    n=0; m=5
     while :; do
         now="$(date +%s)"
         tg="$(uci -q get network-quality.global.ethernet_ping_address)"
@@ -51,7 +51,11 @@ sample() {
         # a clock that is not set yet (right after boot) would put the sample at the wrong time
         if [ -n "$row" ] && [ -n "$tg" ] && [ "$now" -gt 1700000000 ]; then
             echo "$now $tg $row" >>"$LOG"
-            n=$((n + 1))
+            n=$((n + 1)); m=$((m + 1))
+            if [ "$m" -ge 6 ]; then        # every 30 seconds, so the 6 hour and 24 hour views are ready
+                m=0
+                command -v lua >/dev/null && lua -e "dofile('$RPC').refresh()" 2>/dev/null
+            fi
             if [ "$n" -ge 120 ]; then
                 n=0
                 tail -n "$KEEP" "$LOG" >"$LOG.new" && mv "$LOG.new" "$LOG"
@@ -65,54 +69,157 @@ write_rpc() {
     put "$RPC" <<'LUA'
 local M = {}
 
+local DIR = "/tmp/network-history/"
+local LOG = DIR .. "samples"
+local KEEP = 90000                      -- the longest span the chart asks for, in seconds
+local CACHED = { [25] = true, [90] = true }   -- the 6 hour and 24 hour views
+
+-- Moves f to a line start shortly before the first line whose time is >= want.
+-- The log is in time order, so a halving search finds it without reading the file.
+local function seek_time(f, size, want)
+    local lo, hi = 0, size
+    while hi - lo > 4096 do
+        local mid = math.floor((lo + hi) / 2)
+        f:seek("set", mid)
+        f:read("*l")
+        local t = tonumber((f:read("*l") or ""):match("^(%d+) "))
+        if t and t < want then lo = mid else hi = mid end
+    end
+    f:seek("set", lo)
+    if lo > 0 then f:read("*l") end
+end
+
+-- the address of the newest sample (the one the page checks now)
+local function last_target()
+    local f = io.open(LOG)
+    if not f then return nil end
+    local size = f:seek("end")
+    f:seek("set", math.max(0, size - 300))
+    local target
+    for line in f:lines() do target = line:match("^%d+ (%S+) ") or target end
+    f:close()
+    return target
+end
+
+-- Samples from time start on, for one address, grouped into step second buckets.
+local function scan(step, target, start)
+    local f = io.open(LOG)
+    if not f then return {} end
+    local size = f:seek("end")
+    seek_time(f, size, start)
+    local list, cur, key = {}, nil, nil
+    for line in f:lines() do
+        local t, tg, a, g, l = line:match("^(%d+) (%S+) (%-?%d+) (%-?%d+) (%-?[%d.]+)$")
+        t = tonumber(t)
+        if t and tg == target and t >= start then
+            local k = t - t % step
+            if k ~= key then
+                cur = { k, 0, 0, 0, -1, 0, an = 0, gn = 0, ln = 0 }
+                list[#list + 1] = cur
+                key = k
+            end
+            a, g, l = tonumber(a), tonumber(g), tonumber(l)
+            if a > 0 then cur[2] = cur[2] + a; cur.an = cur.an + 1; if a > cur[3] then cur[3] = a end end
+            if g > 0 then cur[4] = cur[4] + g; cur.gn = cur.gn + 1 end
+            if l >= 0 then
+                cur[6] = cur[6] + l; cur.ln = cur.ln + 1
+                if l > cur[5] then cur[5] = l end
+            end
+        end
+    end
+    f:close()
+    return list
+end
+
+-- A row is { bucket start, average ms, worst ms, gateway ms, worst loss %, average loss % }, -1 = unknown.
+local function finish(c)
+    return {
+        c[1],
+        c.an > 0 and math.floor(c[2] / c.an * 10 + 0.5) / 10 or -1,
+        c.an > 0 and c[3] or -1,
+        c.gn > 0 and math.floor(c[4] / c.gn * 10 + 0.5) / 10 or -1,
+        c[5],
+        c.ln > 0 and math.floor(c[6] / c.ln * 10 + 0.5) / 10 or -1,
+    }
+end
+
+-- The finished rows of the long views are kept in memory, so an answer only has
+-- to read the few samples that came after them, not the whole day.
+local function load_cache(step, target)
+    local chunk = loadfile(DIR .. "agg" .. step)
+    if not chunk then return nil end
+    local ok, d = pcall(chunk)
+    if ok and type(d) == "table" and d.target == target and type(d.rows) == "table" and tonumber(d.c) then return d end
+    return nil
+end
+
+local function save_cache(step, target, c, rows)
+    -- about 1000 rows are plenty for the views that use this step (a day is 960 at 90 s)
+    local cut, parts, dropped = c - 1000 * step, {}, false
+    for _, r in ipairs(rows) do
+        if r[1] >= cut then
+            parts[#parts + 1] = string.format("{%d,%s,%s,%s,%s,%s}", r[1], r[2], r[3], r[4], r[5], r[6])
+        else
+            dropped = true
+        end
+    end
+    local name = DIR .. "agg" .. step
+    local tmp = string.format("%s.%d", name, math.floor(os.clock() * 1000000))
+    local f = io.open(tmp, "w")
+    if not f then return end
+    f:write(string.format("return {target=%q,c=%d,dropped=%s,rows={%s}}", target, c, tostring(dropped), table.concat(parts, ",")))
+    f:close()
+    os.rename(tmp, name)
+end
+
+-- every row from time from on (the newest row may still be filling up)
+local function rows_for(step, target, from)
+    local rows, start, keep = {}, from, CACHED[step]
+    if keep then
+        local cache = load_cache(step, target)
+        if cache and cache.dropped and from < (cache.rows[1] and cache.rows[1][1] or 0) then
+            keep = false                -- asked for more than the kept rows reach: read the log
+        elseif cache then
+            rows, start = cache.rows, tonumber(cache.c)
+        else
+            start = 0                   -- no rows kept yet: build them from the whole log
+        end
+    end
+    local list = scan(step, target, start)
+    local all = {}
+    for _, r in ipairs(rows) do all[#all + 1] = r end
+    for _, c in ipairs(list) do all[#all + 1] = finish(c) end
+    if keep and #list > 1 then
+        local closed = {}
+        for i = 1, #all - 1 do closed[i] = all[i] end
+        save_cache(step, target, list[#list][1], closed)
+    end
+    return all
+end
+
 -- History for the address the page checks now, grouped into args.step second
 -- buckets (at least 5), from args.since (or the last args.span seconds).
--- A row is { bucket start, average ms, worst ms, gateway ms, worst loss %, average loss % }, -1 = unknown.
 function M.get(args)
     local step = math.max(5, math.floor(tonumber(args and args.step) or 5))
-    local span = math.min(90000, tonumber(args and args.span) or 86400)
+    local span = math.min(KEEP, tonumber(args and args.span) or 86400)
     local now = os.time()
     local from = math.max(now - span, (tonumber(args and args.since) or 0))
     from = from - from % step
-    local target
-    local f = io.open("/tmp/network-history/samples")
-    if f then
-        local size = f:seek("end")
-        f:seek("set", math.max(0, size - 300))
-        for line in f:lines() do target = line:match("^%d+ (%S+) ") or target end
-        f:seek("set", 0)
-    end
-    local out, cur, key = {}, nil, nil
-    if f then
-        for line in f:lines() do
-            local t, tg, a, g, l = line:match("^(%d+) (%S+) (%-?%d+) (%-?%d+) (%-?[%d.]+)$")
-            t = tonumber(t)
-            if t and tg == target and t >= from then
-                local k = t - t % step
-                if k ~= key then
-                    cur = { k, 0, 0, 0, -1, 0, an = 0, gn = 0, ln = 0 }
-                    out[#out + 1] = cur
-                    key = k
-                end
-                a, g, l = tonumber(a), tonumber(g), tonumber(l)
-                if a > 0 then cur[2] = cur[2] + a; cur.an = cur.an + 1; if a > cur[3] then cur[3] = a end end
-                if g > 0 then cur[4] = cur[4] + g; cur.gn = cur.gn + 1 end
-                if l >= 0 then
-                    cur[6] = cur[6] + l; cur.ln = cur.ln + 1
-                    if l > cur[5] then cur[5] = l end
-                end
-            end
+    local target = last_target()
+    local out = {}
+    if target then
+        for _, r in ipairs(rows_for(step, target, from)) do
+            if r[1] >= from then out[#out + 1] = r end
         end
-        f:close()
-    end
-    for _, c in ipairs(out) do
-        c[2] = c.an > 0 and math.floor(c[2] / c.an * 10 + 0.5) / 10 or -1
-        c[3] = c.an > 0 and c[3] or -1
-        c[4] = c.gn > 0 and math.floor(c[4] / c.gn * 10 + 0.5) / 10 or -1
-        c[6] = c.ln > 0 and math.floor(c[6] / c.ln * 10 + 0.5) / 10 or -1
-        c.an, c.gn, c.ln = nil, nil, nil
     end
     return { now = now, target = target, step = step, samples = out }
+end
+
+-- Called by the recorder now and then, so the rows are ready before the page asks.
+function M.refresh()
+    local target = last_target()
+    if not target then return end
+    for step in pairs(CACHED) do rows_for(step, target, 0) end
 end
 
 return M
@@ -145,7 +252,9 @@ write_js() {
   function due(s) { return Date.now() - store[s].askedAt >= (store[s].loaded ? 25000 : 3000); }
   function poll() {
     var t = token();
-    if (!t || document.hidden || !grid()) return;
+    if (!t || document.hidden) return;
+    // the range on screen is asked for as soon as the script runs, before the page has drawn its cards
+    if (!grid() && store[span].loaded) return;
     if (req) {
       // a click must not wait behind a request for another range
       if (req.span === span || store[span].loaded || !due(span)) return;
@@ -181,7 +290,7 @@ write_js() {
         if (mine === span) draw();
       })
       .catch(function () {})
-      .then(function () { clearTimeout(timer); if (req === me) req = null; });
+      .then(function () { clearTimeout(timer); if (req === me) { req = null; poll(); } });
   }
 
   function two(n) { return n < 10 ? "0" + n : "" + n; }
@@ -378,13 +487,23 @@ write_js() {
   }
 
   function tick() {
-    if (!place()) return;
-    if (!card.querySelector("svg")) draw();
+    if (place() && !card.querySelector("svg")) draw();
     poll();
   }
   setInterval(tick, 1000);
-  window.addEventListener("hashchange", function () { store[span].askedAt = 0; setTimeout(tick, 300); });
+  // the chart goes in the moment the page has drawn its cards, not on the next timer beat
+  var raf = 0;
+  new MutationObserver(function () {
+    if (raf) return;
+    raf = requestAnimationFrame(function () {
+      raf = 0;
+      var g = grid();
+      if (g && (!card || card.previousSibling !== g)) tick();
+    });
+  }).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("hashchange", function () { store[span].askedAt = 0; tick(); });
   window.addEventListener("resize", draw);
+  tick();
 })();
 JS
 }
