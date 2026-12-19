@@ -130,7 +130,7 @@
   {
     "id": "update-tailscale",
     "title": "Tailscale updater",
-    "desc": "An Update button for Tailscale, and a fix so a Tailscale restart does not reboot the router.",
+    "desc": "Updates Tailscale to the official latest stable version.",
     "where": "Tailscale page",
     "script": "update-tailscale.sh",
     "app": "/etc/update-tailscale/update-tailscale.sh",
