@@ -15,7 +15,18 @@ On that page every add-on has a switch. On installs it. Off removes it.
 - The router checks GitHub once a day.
 - The page shows "N updates available".
 - Nothing installs by itself. You press **Update all**, or **Update** on one row.
-- After a restart or a firmware upgrade, the add-ons put themselves back one at a time. The page shows which ones are done, working or waiting. Changes are paused until they finish. This takes a few minutes.
+
+**After a firmware upgrade**
+
+The firmware puts back some of its own files. The add-ons fix them again by themselves.
+
+- The Add-ons page comes back first and shows a progress card.
+- The heavy ones go one at a time: Remove GoodCloud, Trim features, then the Tailscale updater. The rest show **Waiting for its turn**.
+- The Tailscale step waits until the router is quiet. Tailscale is down for about 1 to 2 minutes while it switches.
+- Changes are paused until all are done. About 10 minutes in all.
+- The card disappears 90 seconds after the last one finishes.
+- Use the router's LAN address during this time. Tailscale and Cloudflare come back last.
+- Checked on 4.11.4 and 4.11.5, both ways.
 
 No `wget` with HTTPS? Run `opkg update && opkg install wget` first.
 After any install or undo, reload the admin panel (Ctrl+F5, or Cmd+Shift+R on a Mac).
@@ -213,7 +224,7 @@ A Speedtest button on the Internet page. For Ethernet, Repeater, Tethering and C
 
 - Runs Ookla's official command line through that one connection.
 - Shows live numbers in a dark window: a dial, download and upload, ping, your provider and the test server.
-- Ookla's program is downloaded on the first test and checked against a fixed checksum.
+- Ookla's program is downloaded on the first test and checked against a fixed checksum. It is downloaded again after a firmware upgrade.
 - Personal use only.
 - A test uses real data. Over 1 GB on a fast connection.
 
@@ -243,6 +254,7 @@ Two things in one add-on.
 **1. Update Tailscale.**
 - Replaces the firmware's Tailscale with the latest stable release.
 - Checks the download. Goes back if it does not come online.
+- Light on memory: the big files go straight to flash, not into RAM.
 - Adds a Version row to the Tailscale page, with an Update button when a newer release is out.
 
 **2. Reboot fix.**
