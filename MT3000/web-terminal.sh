@@ -491,6 +491,9 @@ write_page() {
     ".wt-key:hover{border-color:#5272f7;color:#5272f7}",
     ".wt-key.wt-new{background:#5272f7;border-color:#5272f7;color:#fff}",
     ".wt-state{margin-left:auto;font-size:12px;color:var(--text-weak)}",
+    ".wt-paste{margin-bottom:8px}",
+    ".wt-box{display:block;width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--divider);border-radius:4px;background:#16181d;color:#d7dae0;font:16px Menlo,Consolas,monospace}",
+    ".wt-prow{display:flex;gap:6px;margin-top:6px}",
     ".wt-term{height:calc(100vh - 300px);min-height:320px;padding:8px 2px 4px 8px;border-radius:4px;background:#16181d;overflow:hidden}",
     ".wt-term .xterm,.wt-term .xterm-viewport{height:100%}",
     "@media(max-width:600px){.wt-bar{flex-wrap:nowrap;gap:4px}.wt-key{flex:1 1 0;min-width:0;height:44px;padding:0 2px;font-size:12px}.wt-ok{display:none}.wt-term{height:calc(100vh - 300px);min-height:240px}}"
@@ -557,7 +560,7 @@ write_page() {
 
   return {
     name: "webterminal",
-    data: function () { return { state: "Starting...", live: false }; },
+    data: function () { return { state: "Starting...", live: false, pasteOpen: false, pasteText: "" }; },
     mounted: function () {
       var vm = this;
       vm.dead = false;
@@ -723,6 +726,25 @@ write_page() {
           setTimeout(function () { vm.flush(); }, 500);
         });
       },
+      // One tap: read the clipboard (iOS asks once with a Paste bubble). If that is
+      // not allowed, open a real text box, where a long press shows Paste.
+      paste: function () {
+        var vm = this;
+        if (!vm.live || !vm.term) return;
+        if (navigator.clipboard && navigator.clipboard.readText && window.isSecureContext) {
+          navigator.clipboard.readText().then(function (t) {
+            if (t) { vm.term.paste(t); vm.term.focus(); } else vm.pasteOpen = true;
+          }).catch(function () { vm.pasteOpen = true; });
+        } else vm.pasteOpen = true;
+      },
+      sendPaste: function (run) {
+        if (!this.pasteText || !this.term) return;
+        this.term.paste(this.pasteText);
+        if (run) this.send("\r");
+        this.pasteText = "";
+        this.pasteOpen = false;
+        this.term.focus();
+      },
       press: function (seq) {
         if (seq.length === 1 && seq !== "\t" && seq !== "\x1b" && seq !== "\x03") {
           var app = this.term && this.term.modes.applicationCursorKeysMode;
@@ -738,6 +760,7 @@ write_page() {
         return h("button", { staticClass: "wt-key", attrs: { type: "button", disabled: !vm.live }, on: { click: function () { vm.press(seq); } } }, [label]);
       }
       var bar = [
+        h("button", { staticClass: "wt-key", attrs: { type: "button", disabled: !vm.live }, on: { click: vm.paste } }, ["Paste"]),
         key("Esc", "\x1b"), key("Tab", "\t"), key("Ctrl+C", "\x03"),
         key("Up", "A"), key("Down", "B"), key("Left", "D"), key("Right", "C")
       ];
@@ -749,6 +772,19 @@ write_page() {
         h("gl-title", { attrs: { title: "Terminal" } }),
         h("gl-card", [
           h("div", { staticClass: "wt-bar" }, bar),
+          vm.pasteOpen ? h("div", { staticClass: "wt-paste" }, [
+            h("textarea", {
+              staticClass: "wt-box",
+              attrs: { rows: 3, placeholder: "Press and hold here, tap Paste, then tap Send", autocapitalize: "off", autocorrect: "off", spellcheck: "false" },
+              domProps: { value: vm.pasteText },
+              on: { input: function (e) { vm.pasteText = e.target.value; } }
+            }),
+            h("div", { staticClass: "wt-prow" }, [
+              h("button", { staticClass: "wt-key wt-new", attrs: { type: "button", disabled: !vm.pasteText }, on: { click: function () { vm.sendPaste(false); } } }, ["Send"]),
+              h("button", { staticClass: "wt-key wt-new", attrs: { type: "button", disabled: !vm.pasteText }, on: { click: function () { vm.sendPaste(true); } } }, ["Send and press Enter"]),
+              h("button", { staticClass: "wt-key", attrs: { type: "button" }, on: { click: function () { vm.pasteOpen = false; vm.pasteText = ""; } } }, ["Close"])
+            ])
+          ]) : null,
           h("div", { ref: "term", staticClass: "wt-term" })
         ])
       ]);
