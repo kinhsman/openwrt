@@ -18,7 +18,9 @@ RPC="/usr/lib/oui-httpd/rpc/glinet_addons"       # what the page talks to
 PAGE="/www/views/gl-sdk4-ui-addons.common.js.gz"
 MENU="/usr/share/oui/menu.d/glinet-addons.json"
 INIT="/etc/init.d/glinet-addons"
-BOOT_LINK="/etc/rc.d/S99glinet-addons"
+# starts before the other add-ons (S99), so this page and its progress card are the first thing to come back
+BOOT_LINK="/etc/rc.d/S98glinet-addons"
+OLD_BOOT_LINK="/etc/rc.d/S99glinet-addons"
 KEEP_LIST="/lib/upgrade/keep.d/glinet-addons"
 CRON="/etc/crontabs/root"
 CHANGED=0
@@ -816,8 +818,9 @@ EOF
         /etc/init.d/cron restart
     fi
 
-    printf '#!/bin/sh /etc/rc.common\nSTART=99\n\nstart() {\n    sh %s install 2>&1 | logger -t glinet-addons\n}\n' "$APP" >"$INIT"
+    printf '#!/bin/sh /etc/rc.common\nSTART=98\n\nstart() {\n    sh %s install 2>&1 | logger -t glinet-addons\n}\n' "$APP" >"$INIT"
     chmod 755 "$INIT"
+    rm -f "$OLD_BOOT_LINK"
     ln -sf "../init.d/glinet-addons" "$BOOT_LINK"
     # Files a firmware upgrade keeps. The leading blank line guards against a
     # previous list without a final newline.
@@ -862,7 +865,7 @@ case "${1:-install}" in
             print(s.updates .. ' update(s) waiting. ' .. (s.check_error or ''))" ;;
     uninstall)
         sed -i '/# glinet-addons$/d' "$CRON" 2>/dev/null && /etc/init.d/cron restart
-        rm -f "$PAGE" "$MENU" "$RPC" "$BOOT_LINK" "$INIT" "$KEEP_LIST" "$CORE" "$MANIFEST" "$APP"
+        rm -f "$PAGE" "$MENU" "$RPC" "$BOOT_LINK" "$OLD_BOOT_LINK" "$INIT" "$KEEP_LIST" "$CORE" "$MANIFEST" "$APP"
         rm -rf "$RUN"
         rmdir "$APP_DIR" 2>/dev/null
         reload_web

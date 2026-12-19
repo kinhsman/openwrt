@@ -57,18 +57,42 @@ lookup() {
     [ -n "$LATEST" ] && [ -n "$TARBALL" ]
 }
 
+# Memory is tight (no swap, about 140 MB free). /tmp is RAM, so only the small
+# download and a compressed copy of the old version go there. The big files are
+# unpacked straight onto flash, one at a time. Keeping all 70 MB or more in /tmp
+# froze the router at boot.
 download() {
-    rm -rf "$WORK"; mkdir -p "$WORK/new" || return 1
+    rm -rf "$WORK"; mkdir -p "$WORK" || return 1
     curl -fsSL --max-time 600 -o "$WORK/$TARBALL" "$BASE/$TARBALL" || return 1
     sum="$(curl -fsSL --max-time 30 "$BASE/$TARBALL.sha256")" || return 1
     echo "$sum  $WORK/$TARBALL" | sha256sum -c - >/dev/null 2>&1 ||
         { echo "Checksum does not match."; return 1; }
-    dir="${TARBALL%.tgz}"
-    tar -xzf "$WORK/$TARBALL" -C "$WORK/new" "$dir/tailscale" "$dir/tailscaled" || return 1
-    rm -f "$WORK/$TARBALL"
-    mv "$WORK/new/$dir/tailscale" "$WORK/new/$dir/tailscaled" "$WORK/new/" || return 1
-    # Both must run on this router before anything is replaced.
-    "$WORK/new/tailscale" version >/dev/null 2>&1 && "$WORK/new/tailscaled" --version >/dev/null 2>&1
+    DIR="${TARBALL%.tgz}"
+}
+
+# Unpack one program onto flash, check it runs on this router, then rename it into place.
+put_new() {
+    n="$1"; rm -f "$BIN/$n.new"
+    tar -xzOf "$WORK/$TARBALL" "$DIR/$n" >"$BIN/$n.new" && chmod 755 "$BIN/$n.new" || { rm -f "$BIN/$n.new"; return 1; }
+    if [ "$n" = tailscaled ]; then "$BIN/$n.new" --version; else "$BIN/$n.new" version; fi >/dev/null 2>&1 ||
+        { rm -f "$BIN/$n.new"; return 1; }
+    mv -f "$BIN/$n.new" "$BIN/$n"
+}
+
+# A small compressed copy of what runs now, in case the new one does not come online.
+backup_old() {
+    mkdir -p "$WORK/old" && gzip -1 -c "$BIN/tailscaled" >"$WORK/old/tailscaled.gz" || return 1
+    if [ -L "$BIN/tailscale" ]; then : >"$WORK/old/tailscale.link"
+    else gzip -1 -c "$BIN/tailscale" >"$WORK/old/tailscale.gz"; fi
+}
+
+restore_old() {
+    for n in tailscaled tailscale; do
+        [ -f "$WORK/old/$n.gz" ] || continue
+        gzip -dc "$WORK/old/$n.gz" >"$BIN/$n.new" && chmod 755 "$BIN/$n.new" && mv -f "$BIN/$n.new" "$BIN/$n"
+    done
+    [ -f "$WORK/old/tailscale.link" ] && ln -sf tailscaled "$BIN/tailscale.new" && mv -f "$BIN/tailscale.new" "$BIN/tailscale"
+    return 0
 }
 
 # Rename into place: a running program cannot be written over.
@@ -93,13 +117,13 @@ restart() {
 
 swap() {
     was=0; online && was=1
-    mkdir -p "$WORK/old" && cp -a "$BIN/tailscaled" "$BIN/tailscale" "$WORK/old/" || return 1
-    if install_from "$WORK/new"; then
+    backup_old || return 1
+    if put_new tailscaled && put_new tailscale; then
         restart
         if [ $was = 0 ] || wait_online; then echo "Done. Tailscale is now $(current)."; return 0; fi
     fi
     echo "Tailscale did not come back online, putting the previous version back."
-    install_from "$WORK/old"
+    restore_old
     restart
     echo "Rolled back to $(current)."
     return 1
@@ -282,9 +306,9 @@ update() {
 
     echo "Downloading..."
     download || { echo "Download failed, nothing changed."; rm -rf "$WORK"; exit 1; }
-    need="$(du -ck "$WORK/new/tailscale" "$WORK/new/tailscaled" | tail -n 1 | cut -f1)"
+    # One file is written at a time, so room for the biggest one (about 45 MB) is enough.
     free="$(df -k "$BIN" | tail -n 1 | awk '{print $(NF-2)}')"
-    [ "$free" -gt "$need" ] || { echo "Not enough space, nothing changed."; rm -rf "$WORK"; exit 1; }
+    [ "$free" -gt 60000 ] || { echo "Not enough space, nothing changed."; rm -rf "$WORK"; exit 1; }
     install_hook || exit 1
 
     echo "Switching now. If you are connected through Tailscale, this drops for a minute."
