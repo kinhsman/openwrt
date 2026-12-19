@@ -19,6 +19,7 @@ TTOKEN="$APP_DIR/tunnel-token"
 BIN="$APP_DIR/cloudflared"
 RUN="/tmp/cloudflare-ddns-run"
 RPC="/usr/lib/oui-httpd/rpc/cloudflare_ddns"   # what the page talks to
+VALID="/usr/share/gl-validator.d/cloudflare_ddns.lua"   # what the web server lets the page send
 PAGE="/www/views/gl-sdk4-ui-cloudflareddns.common.js.gz"
 MENU="/usr/share/oui/menu.d/cloudflare-ddns.json"
 STOCK_MENU="/usr/share/oui/menu.d/dynamicdns.json"
@@ -1328,6 +1329,10 @@ install_all() {
     put "$RPC" <<EOF
 return dofile("$CORE")
 EOF
+    # the web server only lets plain words through by default; emails need @ and a few more
+    put "$VALID" <<'EOF'
+return { apply_remote = { emails = "^[%w%.%+@,; _%-]*$" } }
+EOF
     if [ "$CHANGED" = 1 ]; then
         # never leave the admin page without its web server over a bad rule
         if ! nginx -t -c /etc/nginx/nginx.conf >/dev/null 2>&1; then
@@ -1426,7 +1431,7 @@ case "${1:-install}" in
             [ -n "$left" ] && printf 'Could not remove all of remote access from Cloudflare. Delete the tunnel, the login rule and the name by hand there:\n%s\n' "$left"
         fi
         [ -x "$TUNNEL_INIT" ] && { "$TUNNEL_INIT" stop; "$TUNNEL_INIT" disable; } >/dev/null 2>&1
-        rm -f "$HOTPLUG" "$PAGE" "$MENU" "$RPC" "$BOOT_LINK" "$INIT" "$KEEP_LIST" "$TUNNEL_INIT" "$NGX_CONF" \
+        rm -f "$HOTPLUG" "$PAGE" "$MENU" "$RPC" "$VALID" "$BOOT_LINK" "$INIT" "$KEEP_LIST" "$TUNNEL_INIT" "$NGX_CONF" \
             "$CORE" "$DOORLUA" "$BIN" "$TTOKEN" "$APP_DIR/door.json" "$APP_DIR/config.json" "$APP_DIR/auth" "$APP" /tmp/cloudflare-ddns.json
         rm -rf "$RUN" /tmp/cloudflare-door
         rmdir "$APP_DIR" 2>/dev/null
