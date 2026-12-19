@@ -397,7 +397,7 @@ sh /etc/web-terminal/web-terminal.sh --update
 
 Removes the cloud, remote terminal and AstroWarp parts, and hides the cloud button.
 
-Not on the Add-ons page. Run it on the router.
+It is on the Add-ons page. It also puts itself back after a firmware upgrade, when the firmware brings those parts back.
 
 <details>
 <summary><b>Commands</b></summary>
@@ -409,6 +409,10 @@ wget -qO /tmp/rg.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/scri
 Undo (puts them back from the firmware's own copy, then reboot):
 ```sh
 sh /etc/remove-goodcloud/remove-goodcloud.sh uninstall
+```
+Update:
+```sh
+sh /etc/remove-goodcloud/remove-goodcloud.sh --update
 ```
 </details>
 

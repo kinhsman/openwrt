@@ -129,6 +129,18 @@
     "icon": "scissors"
   },
   {
+    "id": "remove-goodcloud",
+    "title": "Remove GoodCloud",
+    "desc": "Removes the cloud, remote terminal and AstroWarp parts, and hides the cloud button.",
+    "where": "Runs in the background",
+    "script": "remove-goodcloud.sh",
+    "dir": "scripts",
+    "app": "/etc/remove-goodcloud/remove-goodcloud.sh",
+    "confirm_on": "This removes the GoodCloud, remote terminal and AstroWarp parts from this router. Continue?",
+    "confirm_off": "This puts the GoodCloud, remote terminal and AstroWarp parts back from the firmware's own copy. Reboot the router afterwards. Continue?",
+    "icon": "cloudoff"
+  },
+  {
     "id": "update-tailscale",
     "title": "Tailscale updater",
     "desc": "Updates Tailscale to the official latest stable version.",

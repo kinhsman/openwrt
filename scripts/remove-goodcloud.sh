@@ -5,6 +5,7 @@
 #   sh remove-goodcloud.sh remove    back up, remove, verify
 #   sh remove-goodcloud.sh install   remove, and redo it after firmware upgrades
 #   sh remove-goodcloud.sh uninstall put it all back
+#   sh remove-goodcloud.sh --update  get the latest copy from GitHub and apply it
 #
 # Based on a manual removal on a GL-E5800 (Mudi 7), firmware 4.10.4.
 # Also checked against the GL-MT3000 4.11.4 firmware in an emulator.
@@ -197,10 +198,32 @@ case "$model" in
 esac
 echo
 
+# --update: fetch the newest version of this script from GitHub, check that it
+# came down whole, then run its install again from it. If the download fails or
+# is cut short, nothing is changed.
+SELF_URL="https://raw.githubusercontent.com/kinhsman/openwrt/main/scripts/remove-goodcloud.sh"
+self_update() {
+    new="/tmp/remove-goodcloud.sh.new"
+    echo "Getting the latest remove-goodcloud.sh from GitHub..."
+    if ! wget -qO "$new" "$SELF_URL"; then
+        rm -f "$new"; echo "Could not download it, nothing changed."; return 1
+    fi
+    if ! head -n 1 "$new" | grep -q '^#!/bin/sh' || ! tail -n 1 "$new" | grep -q '^esac' \
+        || ! sh -n "$new" 2>/dev/null; then
+        rm -f "$new"; echo "The download is not a whole script, nothing changed."; return 1
+    fi
+    if cmp -s "$new" "$APP" 2>/dev/null; then echo "Already the latest version, applying it again."
+    else echo "Newer version found."; fi
+    sh "$new" install; rc=$?
+    rm -f "$new"
+    return $rc
+}
+
 case "${1:-check}" in
     check)  show_status ;;
     remove) need_root; do_remove ;;
     install) need_root; do_install; echo; do_remove ;;
     uninstall) need_root; do_uninstall ;;
-    *) echo "Usage: sh $0 [check|remove|install|uninstall]"; exit 2 ;;
+    --update) need_root; self_update || exit 1 ;;
+    *) echo "Usage: sh $0 [check|remove|install|uninstall|--update]"; exit 2 ;;
 esac

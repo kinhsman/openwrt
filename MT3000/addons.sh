@@ -149,6 +149,7 @@ local function clean(it)
         options = options, options_title = str(it.options_title, 120),
         icon = (str(it.icon, 30) or ""):match("^[%w%-]+$"),
         boot = (str(it.boot, 40) or ""):match("^[%w%-]+$") or app:match("([%w%-]+)/[^/]+$"),
+        dir = (str(it.dir, 30) or ""):match("^[%w%-]+$"),     -- another folder of the repo (default: MT3000)
         option_on = str(it.option_on, 500), option_off = str(it.option_off, 500),
     }
 end
@@ -192,10 +193,17 @@ local function download_manifest()
 end
 
 -- a script from GitHub, only kept if it came down whole
+-- where an add-on's script lives. Most are in the MT3000 folder; a few are shared with other routers.
+local function script_url(it)
+    local base = get_base()
+    if it.dir and not os.getenv("ADDONS_RAW") then base = (base:gsub("/MT3000$", "/" .. it.dir)) end
+    return base .. "/" .. it.script
+end
+
 local function fetch_script(it, dir)
     sh("mkdir -p " .. q(dir))
     local path = dir .. "/" .. it.script
-    if not sh(CURL .. " -fsSL --retry 2 --connect-timeout 15 -m 120 -o " .. q(path) .. " " .. q(get_base() .. "/" .. it.script)) then
+    if not sh(CURL .. " -fsSL --retry 2 --connect-timeout 15 -m 120 -o " .. q(path) .. " " .. q(script_url(it))) then
         os.remove(path)
         return nil
     end
@@ -343,10 +351,6 @@ local BOOTLOCK = os.getenv("ADDONS_BOOTLOCK") or "/tmp/addons-boot.lock"
 local PSCMD = os.getenv("ADDONS_PS") and ("cat " .. q(os.getenv("ADDONS_PS"))) or "ps w 2>/dev/null"
 local REAPPLY = RUN .. "/reapply.json"
 local REAPPLY_WINDOW = 1800
--- add-ons that are not on the page but also put themselves back after a restart
-local EXTRA = {
-    { id = "remove-goodcloud", title = "Remove GoodCloud", app = "/etc/remove-goodcloud/remove-goodcloud.sh", boot = "remove-goodcloud" },
-}
 
 local function uptime()
     local v = tonumber(os.getenv("ADDONS_UPTIME") or "")
@@ -380,7 +384,6 @@ local function reapply(list)
     for _, it in ipairs(list) do
         if not it.core then check(it.id, it.title, it.app, it.boot) end
     end
-    for _, x in ipairs(EXTRA) do check(x.id, x.title, x.app, x.boot) end
     if changed then write_file(REAPPLY, cjson.encode({ seen = seen })) end
     local items, active = {}, 0
     for _, id in ipairs(order) do
@@ -578,6 +581,7 @@ write_page() {
     network: '<rect x="8.2" y="1.2" width="7.6" height="7.6" rx="1.2"/><path d="M12 8.8v3.2M1 12h22M5 12v3.4M19 12v3.4"/><rect x="1.2" y="15.4" width="7.6" height="7.4" rx="1.2"/><rect x="15.2" y="15.4" width="7.6" height="7.4" rx="1.2"/>',
     chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
     theme: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+    cloudoff: '<path d="M7.5 18.5A4.5 4.5 0 0 1 7 9.6a6 6 0 0 1 10.8 1.5 4 4 0 0 1 2 6.6"/><path d="M3 3l18 18"/>',
     scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'
   };

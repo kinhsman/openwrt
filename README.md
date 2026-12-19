@@ -69,6 +69,10 @@ Run on the router. It removes them again after firmware upgrades, as long as "Ke
    ```sh
    sh /etc/remove-goodcloud/remove-goodcloud.sh uninstall
    ```
+   To update
+   ```sh
+   sh /etc/remove-goodcloud/remove-goodcloud.sh --update
+   ```
 
 Checked on GL-MT3000 4.11.4 firmware in an emulator.
 
