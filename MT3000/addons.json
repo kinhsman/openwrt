@@ -24,7 +24,8 @@
     "desc": "The last 3 minutes of download and upload.",
     "where": "Internet page",
     "script": "live-traffic.sh",
-    "app": "/etc/live-traffic/live-traffic.sh"
+    "app": "/etc/live-traffic/live-traffic.sh",
+    "open": "internet"
   },
   {
     "id": "network-history",
@@ -32,7 +33,8 @@
     "desc": "Latency and packet loss over the last hour, 6 hours or day.",
     "where": "Network Quality page",
     "script": "network-history.sh",
-    "app": "/etc/network-history/network-history.sh"
+    "app": "/etc/network-history/network-history.sh",
+    "open": "network-quality"
   },
   {
     "id": "speedtest-wan",
@@ -40,7 +42,8 @@
     "desc": "Test the speed of each internet connection.",
     "where": "Internet page",
     "script": "speedtest-wan.sh",
-    "app": "/etc/speedtest-wan/speedtest-wan.sh"
+    "app": "/etc/speedtest-wan/speedtest-wan.sh",
+    "open": "internet"
   },
   {
     "id": "adguard-sync",
@@ -48,7 +51,8 @@
     "desc": "Copy settings from another AdGuard Home.",
     "where": "AdGuard Home page",
     "script": "adguard-sync.sh",
-    "app": "/etc/adguard-sync/adguard-sync.sh"
+    "app": "/etc/adguard-sync/adguard-sync.sh",
+    "open": "adguardhome"
   },
   {
     "id": "custom-mac",
@@ -56,7 +60,8 @@
     "desc": "Type your own MAC address for the WAN port.",
     "where": "Network > Ethernet Port",
     "script": "custom-mac.sh",
-    "app": "/etc/custom-mac/custom-mac.sh"
+    "app": "/etc/custom-mac/custom-mac.sh",
+    "open": "ethernet-port"
   },
   {
     "id": "system-theme",
@@ -121,7 +126,8 @@
     "script": "update-tailscale.sh",
     "app": "/etc/update-tailscale/update-tailscale.sh",
     "install": "button",
-    "confirm_off": "This puts back the firmware's Tailscale and restarts it. If you are connected through Tailscale, you will drop for a moment. Continue?"
+    "confirm_off": "This puts back the firmware's Tailscale and restarts it. If you are connected through Tailscale, you will drop for a moment. Continue?",
+    "open": "tailscaleview"
   },
   {
     "id": "addons",

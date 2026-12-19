@@ -113,7 +113,7 @@ local function clean(it)
     local word = it.install or "install"
     if not INSTALL_WORDS[word] then return nil end
     local open = str(it.open, 40)
-    if open and not open:match("^%w+$") then open = nil end
+    if open and not open:match("^[%w%-]+$") then open = nil end
     local options
     if type(it.options) == "table" then
         for _, o in ipairs(it.options) do
