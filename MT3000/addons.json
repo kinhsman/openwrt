@@ -68,7 +68,7 @@
     "script": "custom-mac.sh",
     "app": "/etc/custom-mac/custom-mac.sh",
     "open": "ethernet-port",
-    "icon": "chip"
+    "icon": "network"
   },
   {
     "id": "system-theme",

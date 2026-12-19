@@ -483,6 +483,7 @@ write_page() {
     terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
     pulse: '<polyline points="3 12 7 12 10 4 14 20 17 12 21 12"/>',
     chart: '<path d="M3 3v18h18"/><polyline points="7 15 11 10 14 13 20 6"/>',
+    network: '<rect x="8.2" y="1.2" width="7.6" height="7.6" rx="1.2"/><path d="M12 8.8v3.2M1 12h22M5 12v3.4M19 12v3.4"/><rect x="1.2" y="15.4" width="7.6" height="7.4" rx="1.2"/><rect x="15.2" y="15.4" width="7.6" height="7.4" rx="1.2"/>',
     chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
     theme: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
     scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/>',
@@ -614,7 +615,7 @@ write_page() {
       if (!vm.busy && s.updates) top.push(note("ao-warn", s.updates === 1 ? "1 update is available." : s.updates + " updates are available."));
       out.push(card(top));
 
-      var rows = s.items.map(function (it) {
+      var rows = s.items.filter(function (it) { return !it.core; }).map(function (it) {
         var title = [h("span", { class: "ao-name" }, [it.title])];
         if (it.update) title.push(h("span", { class: "ao-badge" }, ["Update available"]));
         var act = [];
