@@ -457,7 +457,7 @@ write_page() {
     ".ao-list>li:first-child{border-top:0}",
     ".ao-left{display:flex;gap:12px;align-items:flex-start;flex:1 1 0;min-width:0}",
     ".ao-ico{flex:none;width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:rgba(82,114,247,.14);color:#5272f7}",
-    ".ao-img{flex:none;width:36px;height:36px;object-fit:contain}",
+    ".ao-img{width:22px;height:22px;object-fit:contain}",
     ".ao-opts{flex-basis:100%;margin-top:4px;padding:8px 12px;border-radius:4px;background:rgba(127,127,127,.08)}",
     ".ao-optt{font-size:12px;margin-bottom:4px;opacity:.8}",
     ".ao-opt{display:flex;justify-content:space-between;align-items:center;padding:6px 0;color:var(--text-main)}",
@@ -504,7 +504,7 @@ write_page() {
   };
   function icon(h, name, dark) {
     var b = BRAND[name];
-    if (b) return h("img", { class: "ao-img", attrs: { src: dark ? b.light : b.dark, width: 36, height: 36, alt: "" } });
+    if (b) return h("span", { class: "ao-ico" }, [h("img", { class: "ao-img", attrs: { src: dark ? b.light : b.dark, width: 22, height: 22, alt: "" } })]);
     return h("span", { class: "ao-ico" }, [h("svg", {
       attrs: { viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" },
       domProps: { innerHTML: LINE[name] || LINE.grid }
