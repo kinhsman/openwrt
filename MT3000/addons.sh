@@ -458,7 +458,8 @@ function M.get_status()
     end
     return {
         items = items, updates = updates, scanning = scanning,
-        checked_ago = st.checked and (now - st.checked) or nil, error = st.error, job = job_out,
+        -- not called "error": the page reads an "error" field as a failed call
+        checked_ago = st.checked and (now - st.checked) or nil, check_error = st.error, job = job_out,
         reapply = ra,
     }
 end
@@ -625,7 +626,7 @@ write_page() {
       tick: function () {
         var vm = this;
         clearTimeout(vm.timer);
-        rpc("get_status").then(function (r) { if (!r.error) vm.s = r; }).catch(function () {}).then(function () {
+        rpc("get_status").then(function (r) { if (r && (r.items || !r.error)) vm.s = r; }).catch(function () {}).then(function () {
           if (vm.dead) return;
           var fast = vm.s && (vm.busy || vm.s.scanning);
           var re = vm.s && vm.s.reapply && vm.s.reapply.active > 0;
@@ -713,7 +714,7 @@ write_page() {
           h("div", { class: "ao-head" }, ["Updates"]),
           h("div", { class: "ao-sub" }, [s.scanning ? "Checking GitHub..." :
             (s.checked_ago === undefined || s.checked_ago === null ? "Not checked yet" : "Last checked " + when(s.checked_ago) + " (" + ago(s.checked_ago) + ")" +
-              (s.error ? "" : s.updates ? ". " + (s.updates === 1 ? "1 update available" : s.updates + " updates available") : ". Everything is up to date"))]),
+              (s.check_error ? "" : s.updates ? ". " + (s.updates === 1 ? "1 update available" : s.updates + " updates available") : ". Everything is up to date"))]),
           h("div", { class: "ao-sub" }, [
             h("a", { class: "ao-link", attrs: { href: "https://github.com/kinhsman/openwrt/tree/main/MT3000", target: "_blank", rel: "noopener noreferrer" } }, ["View all add-ons on GitHub"])
           ])
@@ -731,7 +732,7 @@ write_page() {
       else if (job && job.state === "ok" && job.age < 180)
         top.push(note("ao-ok", job.message + (s.checked_ago === undefined || s.checked_ago === null ? "" : " Last checked " + when(s.checked_ago) + ".")));
       else if (job && job.state === "error" && job.age < 600) top.push(note("ao-bad", job.message));
-      if (!vm.busy && s.error) top.push(note("ao-warn", s.error));
+      if (!vm.busy && s.check_error) top.push(note("ao-warn", s.check_error));
       if (!vm.busy && s.updates) top.push(note("ao-warn", s.updates === 1 ? "1 update is available." : s.updates + " updates are available."));
       out.push(card(top));
 
@@ -855,7 +856,7 @@ case "${1:-install}" in
             for _, it in ipairs(s.items) do
                 print(string.format('%-34s %s%s', it.title, it.installed and 'installed' or '-', it.update and '   UPDATE AVAILABLE' or ''))
             end
-            print(s.updates .. ' update(s) waiting. ' .. (s.error or ''))" ;;
+            print(s.updates .. ' update(s) waiting. ' .. (s.check_error or ''))" ;;
     uninstall)
         sed -i '/# glinet-addons$/d' "$CRON" 2>/dev/null && /etc/init.d/cron restart
         rm -f "$PAGE" "$MENU" "$RPC" "$BOOT_LINK" "$INIT" "$KEEP_LIST" "$CORE" "$MANIFEST" "$APP"
