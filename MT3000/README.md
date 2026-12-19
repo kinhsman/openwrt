@@ -126,23 +126,10 @@ Update to the newest version from GitHub:
 sh /etc/speedtest-wan/speedtest-wan.sh --update
 ```
 
-## Stop a Tailscale restart from rebooting the router
-The router has a 31-second hardware watchdog. The firmware's Tailscale restart can take longer than that and reboot the router. This makes the restart shorter: it skips a 10-second wait and reloads the firewall instead of rebuilding it. Run it after installing "Update Tailscale to the latest" below, or on its own.
-
-```sh
-wget -qO /tmp/ft.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/fix-tailscale-watchdog-reboot.sh && sh /tmp/ft.sh
-```
-Undo (puts the firmware's file back):
-```sh
-sh /etc/fix-tailscale-watchdog/fix-tailscale-watchdog-reboot.sh uninstall
-```
-Update to the newest version from GitHub:
-```sh
-sh /etc/fix-tailscale-watchdog/fix-tailscale-watchdog-reboot.sh --update
-```
-
 ## Update Tailscale to the latest
 Replaces the firmware's Tailscale with the latest stable release, checks the download, and goes back if it does not come online. Also adds a Version row to the Tailscale page, with an Update button when a newer release is out.
+
+It also includes a fix for a reboot: the router has a 31-second hardware watchdog, and the firmware's Tailscale restart can take longer than that. The fix makes the restart shorter (it skips a 10-second wait and reloads the firewall instead of rebuilding it), so a restart no longer reboots the router. It is applied again after every firmware upgrade. This used to be a separate script, `fix-tailscale-watchdog-reboot.sh`. That file still works and just forwards here.
 
 ```sh
 wget -qO /tmp/ut.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/update-tailscale.sh && sh /tmp/ut.sh

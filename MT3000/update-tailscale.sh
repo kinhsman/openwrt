@@ -1,16 +1,25 @@
 #!/bin/sh
 # update-tailscale.sh - GL-MT3000: replace the firmware's Tailscale with the
 # latest stable release from pkgs.tailscale.com, and add an Update button to the
-# Tailscale page of the admin panel.
+# Tailscale page of the admin panel. It also stops a Tailscale restart from
+# sometimes rebooting the router (see "The reboot fix" below).
 #
 #   sh update-tailscale.sh             update, and redo it after firmware upgrades
 #   sh update-tailscale.sh check       show installed and latest versions
-#   sh update-tailscale.sh button      only add the Update button
+#   sh update-tailscale.sh button      only add the Update button and the reboot fix
 #   sh update-tailscale.sh uninstall   go back to the firmware's own Tailscale
 #   sh update-tailscale.sh --update    get the latest of this script from GitHub (Tailscale itself is not touched)
 #
 # The download is checksum checked. If Tailscale does not come back online after
 # the switch, the previous version is put back.
+#
+# The reboot fix: this router has a 31-second hardware watchdog (mtk-wdt).
+# gl_tailscale's "restart" first burns up to 10s polling for tailscaled to already
+# be up, then does a full `/etc/init.d/firewall restart` (flush and rebuild every
+# table). Stacked together, that can starve the watchdog ping and hard-reset the
+# router. So /usr/bin/gl_tailscale is patched in place: the pointless poll loop is
+# dropped and both `firewall restart` calls become `firewall reload`. A firmware
+# upgrade puts the original back, so this is applied again on every boot.
 
 BIN="/usr/sbin"
 BASE="https://pkgs.tailscale.com/stable"
@@ -22,6 +31,12 @@ APP="$APP_DIR/update-tailscale.sh"
 INIT="/etc/init.d/update-tailscale"
 BOOT_LINK="/etc/rc.d/S99update-tailscale"
 KEEP_LIST="/lib/upgrade/keep.d/update-tailscale"
+
+TARGET="/usr/bin/gl_tailscale"
+ORIG="$TARGET.orig"
+# the reboot fix used to be its own add-on (fix-tailscale-watchdog-reboot.sh)
+OLD_FIX_DIR="/etc/fix-tailscale-watchdog"
+OLD_FIX_FILES="/etc/init.d/fix-tailscale-watchdog /etc/rc.d/S98fix-tailscale-watchdog /lib/upgrade/keep.d/fix-tailscale-watchdog"
 
 PAGE="/www/views/gl-sdk4-ui-tailscaleview.common.js.gz"
 RPC="/usr/lib/oui-httpd/rpc/ts_update"   # what the button talks to
@@ -176,6 +191,27 @@ add_button() {
     rm -rf "$tmp" "$PAGE.tmp"
 }
 
+patched() { grep -q "firewall reload" "$TARGET" 2>/dev/null; }
+
+apply_fix() {
+    [ -f "$TARGET" ] || { echo "No $TARGET on this router, no reboot fix."; return 1; }
+    patched && return 0
+    [ -f "$ORIG" ] || cp "$TARGET" "$ORIG" || return 1
+    # Always derive from the untouched original so re-running this is safe.
+    sed -e '/for count in `seq 1 10`/,/^    done$/d' \
+        -e 's#/etc/init\.d/firewall restart#/etc/init.d/firewall reload#' \
+        "$ORIG" >"$TARGET.new" || return 1
+    chmod 755 "$TARGET.new" && mv -f "$TARGET.new" "$TARGET" || return 1
+    echo "Reboot fix applied: pre-restart poll loop removed, firewall restart -> reload."
+}
+
+# the old separate add-on's boot script and copy are not needed any more
+migrate_old_fix() {
+    [ -d "$OLD_FIX_DIR" ] || [ -f /etc/init.d/fix-tailscale-watchdog ] || return 0
+    rm -f $OLD_FIX_FILES
+    rm -rf "$OLD_FIX_DIR"
+}
+
 install_hook() {
     [ -f "$0" ] || { echo "Save the script to a file first."; return 1; }
     mkdir -p "$APP_DIR" || return 1
@@ -201,6 +237,8 @@ EOF
     # Files listed here survive upgrades. The leading blank line guards against
     # a neighbouring list with no final newline.
     printf '\n%s\n%s\n%s\n%s\n' "$APP" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST" || return 1
+    migrate_old_fix
+    apply_fix
     add_button
 }
 
@@ -253,7 +291,8 @@ case "${1:-update}" in
     button) install_hook ;;
     check)
         lookup || { echo "Could not reach pkgs.tailscale.com."; exit 1; }
-        echo "Installed: $(current)   Latest: $LATEST" ;;
+        echo "Installed: $(current)   Latest: $LATEST"
+        patched && echo "Reboot fix: on" || echo "Reboot fix: off" ;;
     uninstall)
         rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST" "$RPC"
         cp "/rom$PAGE" "$PAGE"
@@ -261,6 +300,9 @@ case "${1:-update}" in
         # /rom holds the firmware's untouched copy.
         ( trap '' HUP INT; install_from "/rom$BIN" && restart ) >"$LOG" 2>&1 </dev/null &
         wait $!
+        # after the restart above, so that it used the shorter restart too
+        [ -f "$ORIG" ] && cp "$ORIG" "$TARGET" && rm -f "$ORIG"
+        migrate_old_fix
         echo "Back to the firmware's Tailscale $(current)." ;;
     --update) self_update || exit 1 ;;
     *) echo "Usage: sh $0 [check|button|uninstall|--update]"; exit 2 ;;

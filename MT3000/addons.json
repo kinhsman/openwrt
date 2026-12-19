@@ -116,21 +116,12 @@
   {
     "id": "update-tailscale",
     "title": "Tailscale updater",
-    "desc": "An Update button for Tailscale.",
+    "desc": "An Update button for Tailscale, and a fix so a Tailscale restart does not reboot the router.",
     "where": "Tailscale page",
     "script": "update-tailscale.sh",
     "app": "/etc/update-tailscale/update-tailscale.sh",
     "install": "button",
     "confirm_off": "This puts back the firmware's Tailscale and restarts it. If you are connected through Tailscale, you will drop for a moment. Continue?"
-  },
-  {
-    "id": "fix-tailscale-watchdog-reboot",
-    "title": "Tailscale reboot fix",
-    "desc": "Stops a Tailscale restart from sometimes rebooting the router.",
-    "where": "Runs in the background",
-    "script": "fix-tailscale-watchdog-reboot.sh",
-    "app": "/etc/fix-tailscale-watchdog/fix-tailscale-watchdog-reboot.sh",
-    "install": "apply"
   },
   {
     "id": "addons",
