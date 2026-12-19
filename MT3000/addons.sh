@@ -354,6 +354,7 @@ local PSCMD = os.getenv("ADDONS_PS") and ("cat " .. q(os.getenv("ADDONS_PS"))) o
 local BOOTQ = os.getenv("ADDONS_BOOTQ") or "/tmp/addons-boot.q"
 local REAPPLY = RUN .. "/reapply.json"
 local REAPPLY_WINDOW = 1800
+local REAPPLY_LINGER = 90   -- seconds the "all done" card stays after the last add-on finishes
 
 local function uptime()
     local v = tonumber(os.getenv("ADDONS_UPTIME") or "")
@@ -368,7 +369,8 @@ local function reapply(list)
     if p then p:close() end
     local owner = (read_all(BOOTLOCK .. "/who") or ""):match("^%s*(%S+)")
     local held = exists(BOOTLOCK)
-    local seen = read_json(REAPPLY).seen or {}
+    local saved = read_json(REAPPLY)
+    local seen = saved.seen or {}
     local changed, state, order = false, {}, {}
     local function check(id, title, app, boot)
         if not exists(app) then return end
@@ -389,7 +391,6 @@ local function reapply(list)
     for _, it in ipairs(list) do
         if not it.core then check(it.id, it.title, it.app, it.boot) end
     end
-    if changed then write_file(REAPPLY, cjson.encode({ seen = seen })) end
     local items, active = {}, 0
     for _, id in ipairs(order) do
         if state[id] then
@@ -398,6 +399,16 @@ local function reapply(list)
         end
     end
     if #items == 0 then return nil, {} end
+    -- remember when the last one finished; the card goes away a little later
+    local finished = saved.finished
+    if active > 0 then
+        if finished then finished = nil changed = true end
+    elseif not finished then
+        finished = os.time() changed = true
+    elseif os.time() - finished > REAPPLY_LINGER then
+        return nil, {}
+    end
+    if changed then write_file(REAPPLY, cjson.encode({ seen = seen, finished = finished })) end
     return { active = active, total = #items, done = #items - active, items = items }, state
 end
 
