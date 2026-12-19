@@ -1,7 +1,10 @@
 #!/bin/sh
-# GL-MT3000 (firmware 4.x): replace GL's Dynamic DNS with Cloudflare DDNS.
-# Removes GL's service and page, and puts a new page at Applications > Dynamic DNS
-# where you paste your own API token, pick a domain and a name.
+# GL-MT3000 (firmware 4.x): Cloudflare Integration, one page at Applications >
+# Cloudflare Integration with one API token and two switches:
+#   Dynamic DNS    keeps a name on your Cloudflare domain pointed at this router
+#   Remote access  opens this admin page from anywhere through a Cloudflare tunnel,
+#                  behind a Cloudflare login, and can sign you in to the router
+# It also removes GL's own Dynamic DNS.
 #
 #   sh cloudflare-ddns.sh             install (redone after firmware upgrades)
 #   sh cloudflare-ddns.sh check       show what is installed and the last result
@@ -11,6 +14,10 @@
 APP_DIR="/etc/cloudflare-ddns"
 APP="$APP_DIR/cloudflare-ddns.sh"
 CORE="$APP_DIR/ddns.lua"
+DOORLUA="$APP_DIR/door.lua"                     # signs you in after the Cloudflare login
+TTOKEN="$APP_DIR/tunnel-token"
+BIN="$APP_DIR/cloudflared"
+RUN="/tmp/cloudflare-ddns-run"
 RPC="/usr/lib/oui-httpd/rpc/cloudflare_ddns"   # what the page talks to
 PAGE="/www/views/gl-sdk4-ui-cloudflareddns.common.js.gz"
 MENU="/usr/share/oui/menu.d/cloudflare-ddns.json"
@@ -20,8 +27,15 @@ STOCK="gl-sdk4-ui-dynamicdns gl-sdk4-ddns"
 HOTPLUG="/etc/hotplug.d/iface/99-cloudflare-ddns"
 INIT="/etc/init.d/cloudflare-ddns"
 BOOT_LINK="/etc/rc.d/S99cloudflare-ddns"
+TUNNEL_INIT="/etc/init.d/cloudflare-tunnel"
+NGX_CONF="/etc/nginx/conf.d/cloudflare-remote.conf"
 KEEP_LIST="/lib/upgrade/keep.d/cloudflare-ddns"
 CRON="/etc/crontabs/root"
+# Cloudflare's tunnel program, pinned. Raising these two lines and running --update
+# moves every router to a newer one.
+CF_VER="2026.12.2"
+CF_SHA="4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947"
+CF_URL="https://github.com/cloudflare/cloudflared/releases/download/$CF_VER/cloudflared-linux-arm64"
 CHANGED=0
 
 reload_web() { nginx -c /etc/nginx/nginx.conf -s reload >/dev/null 2>&1; }
@@ -35,15 +49,29 @@ put() {
 
 write_core() {
     put "$CORE" <<'LUA'
--- Cloudflare DDNS: the admin page talks to this, and cron runs "ddns.lua run".
+-- Cloudflare Integration: the admin page talks to this, and cron runs "ddns.lua run".
 local cjson = require "cjson"
 
-local DIR = "/etc/cloudflare-ddns"
+local DIR = os.getenv("CF_DIR") or "/etc/cloudflare-ddns"
+local TEST = os.getenv("CF_DIR") ~= nil           -- tests: no services, no downloads
 local CONFIG = DIR .. "/config.json"
 local AUTH = DIR .. "/auth"   -- curl reads the token from here, so it never shows in a process list
-local STATE = "/tmp/cloudflare-ddns.json"
-local API = "https://api.cloudflare.com/client/v4"
+local TTOKEN = DIR .. "/tunnel-token"
+local DOOR = DIR .. "/door.json"
+local BIN = DIR .. "/cloudflared"
+local APP = DIR .. "/cloudflare-ddns.sh"
+local STATE = TEST and (DIR .. "/state.json") or "/tmp/cloudflare-ddns.json"
+local FETCH = TEST and (DIR .. "/fetch") or "/tmp/cloudflare-ddns-run/fetch"
+local API = os.getenv("CF_API") or "https://api.cloudflare.com/client/v4"
 local CURL = "/usr/bin/curl"
+local READY = "http://127.0.0.1:20241/ready"
+local TUNNEL = "/etc/init.d/cloudflare-tunnel"
+
+local NEED_ZONES = "Zone, Zone, Read"
+local NEED_DNS = "Zone, DNS, Edit"
+local NEED_TUNNEL = "Account, Cloudflare Tunnel, Edit"
+local NEED_ACCESS = "Account, Access: Apps and Policies, Edit"
+local NEED_ORG = "Account, Access: Organizations, Identity Providers, and Groups, Read"
 
 local function run(argv)
     if ngx then
@@ -60,6 +88,8 @@ local function run(argv)
     p:close()
     return out
 end
+
+local function sh(cmd) os.execute(cmd .. " >/dev/null 2>&1") end
 
 local function exists(path)
     local f = io.open(path)
@@ -106,8 +136,9 @@ local function pick_auth(token)
     return AUTH
 end
 
-local function api(auth, method, path, body)
-    local argv = { CURL, "-sS", "-m", "8", "-K", auth, "-X", method, "-H", "Content-Type: application/json" }
+-- need: the permission this call needs, named as Cloudflare names it, for the error text
+local function api(auth, method, path, body, need)
+    local argv = { CURL, "-sS", "-m", "20", "-K", auth, "-X", method, "-H", "Content-Type: application/json" }
     if body then
         argv[#argv + 1] = "--data"
         argv[#argv + 1] = cjson.encode(body)
@@ -120,10 +151,14 @@ local function api(auth, method, path, body)
     if r.success ~= true then
         local e = type(r.errors) == "table" and r.errors[1] or {}
         local msg = tostring(e.message or "unknown error")
-        if e.code == 1000 or e.code == 6003 or e.code == 9109 or e.code == 10000 then
-            return nil, "Cloudflare refused the token. Check that it was copied whole and has both permissions."
+        local code = e.code
+        if code == 1000 or code == 6003 or code == 6111 then
+            return nil, "Cloudflare does not accept this token. Check that it was copied whole.", code
         end
-        return nil, "Cloudflare: " .. msg
+        if code == 9109 or code == 10000 or code == 9106 or code == 10001 then
+            return nil, "Cloudflare refused the token." .. (need and (" It needs this permission: " .. need .. ".") or ""), code
+        end
+        return nil, "Cloudflare: " .. msg, code
     end
     return r
 end
@@ -157,9 +192,23 @@ end
 
 local function is_id(id) return type(id) == "string" and id:match("^%x+$") ~= nil end
 
+local function first_line(path)
+    local f = io.open(path)
+    if not f then return nil end
+    local line = f:read("*l")
+    f:close()
+    return line
+end
+
+local function pid_of(name) return run({ "/bin/sh", "-c", "pidof " .. name }):match("%d+") ~= nil end
+
+----------------------------------------------------------------------------
+-- Dynamic DNS
+----------------------------------------------------------------------------
+
 -- the A record for a name, refusing anything we would damage by writing to it
 local function lookup(auth, zone_id, fqdn)
-    local r, err = api(auth, "GET", "/zones/" .. zone_id .. "/dns_records?name=" .. fqdn)
+    local r, err = api(auth, "GET", "/zones/" .. zone_id .. "/dns_records?name=" .. fqdn, nil, NEED_DNS)
     if not r then return nil, err end
     local found = {}
     for _, rec in ipairs(r.result or {}) do
@@ -180,18 +229,26 @@ local function sync(cfg, ip)
     local rec, r = found.record, nil
     local base = "/zones/" .. cfg.zone_id .. "/dns_records"
     if not rec then
-        r, err = api(AUTH, "POST", base, { type = "A", name = cfg.fqdn, content = ip, ttl = 1, proxied = false })
+        r, err = api(AUTH, "POST", base, { type = "A", name = cfg.fqdn, content = ip, ttl = 1, proxied = false }, NEED_DNS)
     elseif rec.content ~= ip then
-        r, err = api(AUTH, "PATCH", base .. "/" .. rec.id, { content = ip })
+        r, err = api(AUTH, "PATCH", base .. "/" .. rec.id, { content = ip }, NEED_DNS)
     else
         return true
     end
     if not r then return nil, err end
-    os.execute("logger -t cloudflare-ddns 'set " .. cfg.fqdn .. " to " .. ip .. "'")
+    sh("logger -t cloudflare-ddns 'set " .. cfg.fqdn .. " to " .. ip .. "'")
     return true
 end
 
-local function update(force)
+local function save_state(st)
+    local f = io.open(STATE, "w")
+    if f then
+        f:write(cjson.encode(st))
+        f:close()
+    end
+end
+
+local function ddns_update(force)
     local cfg = read_json(CONFIG)
     if not cfg.enabled or not cfg.zone_id then return end
     local st = read_json(STATE)
@@ -206,18 +263,167 @@ local function update(force)
         if ok then st.verified = now end
     end
     st.checked = now
-    local f = io.open(STATE, "w")
-    if f then
-        f:write(cjson.encode(st))
-        f:close()
+    save_state(st)
+end
+
+----------------------------------------------------------------------------
+-- Remote access
+----------------------------------------------------------------------------
+
+local function account_of(auth, zone_id)
+    local r, err = api(auth, "GET", "/zones/" .. zone_id, nil, NEED_ZONES)
+    if not r then return nil, err end
+    local a = type(r.result) == "table" and r.result.account
+    if type(a) ~= "table" or not is_id(a.id) then return nil, "Cloudflare did not say which account owns this domain." end
+    return a.id
+end
+
+local function tunnel_path(acc, id, tail) return "/accounts/" .. acc .. "/cfd_tunnel/" .. id .. (tail or "") end
+
+-- a list of emails (or @domain.com) from what was typed; nil and the bad entry if one is wrong
+local function parse_emails(s)
+    local list, seen = {}, {}
+    if type(s) == "table" then s = table.concat(s, ",") end
+    for e in tostring(s or ""):gmatch("[^%s,;]+") do
+        e = e:lower()
+        if e:match("^[%w._%%+%-]+@[%w.-]+%.%a%a+$") or e:match("^@[%w.-]+%.%a%a+$") then
+            if not seen[e] then seen[e] = true; list[#list + 1] = e end
+        else
+            return nil, e
+        end
+    end
+    return list
+end
+
+local function include_rules(emails)
+    local inc = {}
+    for _, e in ipairs(emails) do
+        if e:sub(1, 1) == "@" then inc[#inc + 1] = { email_domain = { domain = e:sub(2) } }
+        else inc[#inc + 1] = { email = { email = e } } end
+    end
+    return inc
+end
+
+local function start_fetch()
+    if TEST then return end
+    sh("sh -c 'sh " .. APP .. " fetch </dev/null >/dev/null 2>&1 &'")
+end
+
+local function tunnel_ctl(action)
+    if TEST then return end
+    sh(TUNNEL .. " " .. action)
+end
+
+-- turn the tunnel on: the program must be there, else fetch it (it starts the tunnel when done)
+local function tunnel_up(restart)
+    if TEST then return end
+    if not exists(TTOKEN) then return end
+    if exists(BIN) then
+        tunnel_ctl("enable")
+        tunnel_ctl(restart and "restart" or "start")
+    else
+        tunnel_ctl("enable")
+        start_fetch()
+    end
+end
+
+local function tunnel_down()
+    tunnel_ctl("stop")
+    tunnel_ctl("disable")
+    os.remove(TTOKEN)
+    os.remove(BIN)
+    os.remove(DOOR)
+end
+
+local function save_remote(cfg, r)
+    cfg.remote = r
+    write_private(CONFIG, cjson.encode(cfg))
+end
+
+-- delete what we made in Cloudflare for this remote access; the problems come back as a list
+local function teardown(auth, r)
+    local problems = {}
+    local function gone(res, err, code)
+        if res or code == 81044 or code == 1003 or code == 1004 or (err and err:find("not found", 1, true)) then return end
+        problems[#problems + 1] = err
+    end
+    if r.access_id and r.account_id then
+        gone(api(auth, "DELETE", "/accounts/" .. r.account_id .. "/access/apps/" .. r.access_id, nil, NEED_ACCESS))
+    end
+    if r.dns_id and r.zone_id then
+        gone(api(auth, "DELETE", "/zones/" .. r.zone_id .. "/dns_records/" .. r.dns_id, nil, NEED_DNS))
+    end
+    if r.tunnel_id and r.account_id then
+        api(auth, "DELETE", tunnel_path(r.account_id, r.tunnel_id, "/connections"), nil, NEED_TUNNEL)
+        gone(api(auth, "DELETE", tunnel_path(r.account_id, r.tunnel_id), nil, NEED_TUNNEL))
+    end
+    return problems
+end
+
+local function gate_probe(fqdn)
+    local out = run({ CURL, "-sS", "-m", "10", "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", "https://" .. fqdn .. "/" })
+    local code, url = out:match("^(%d+)%s*(.*)$")
+    if not code or code == "000" then return nil end
+    if url:find("cloudflareaccess.com", 1, true) then return true end
+    local n = tonumber(code)
+    if n >= 500 or n == 403 then return nil end
+    return false
+end
+
+-- runs from cron: keeps the program and tunnel up, and checks the login is really in front
+local function remote_watch()
+    local cfg = read_json(CONFIG)
+    local r = cfg.remote
+    if TEST or not r or not r.enabled or not exists(TTOKEN) then return end
+    local state = first_line(FETCH)
+    if not exists(BIN) then
+        if state ~= "downloading" then start_fetch() end
+    elseif not pid_of("cloudflared") then
+        tunnel_ctl("start")
+    end
+    local st = read_json(STATE)
+    local now = os.time()
+    if r.gate and r.fqdn and (st.gate_fqdn ~= r.fqdn or now - (st.gate_at or 0) >= 300) then
+        st.gate_ok, st.gate_fqdn, st.gate_at = gate_probe(r.fqdn), r.fqdn, now
+        save_state(st)
     end
 end
 
 local M = {}
 
+local function fetch_state() return first_line(FETCH) end
+
+local function remote_status()
+    local cfg = read_json(CONFIG)
+    local r = cfg.remote or {}
+    local st = read_json(STATE)
+    local out = {
+        enabled = r.enabled == true, zone_id = r.zone_id, zone = r.zone, name = r.name, fqdn = r.fqdn,
+        gate = r.gate ~= false, emails = r.emails or {}, auto = r.auto ~= false,
+        error = st.remote_error,
+    }
+    if out.enabled then
+        local f = fetch_state()
+        out.fetching = f == "downloading" or nil
+        if f and f:sub(1, 6) == "error:" then out.error = out.error or f:sub(7) end
+        out.program = exists(BIN)
+        local ok, ready = pcall(cjson.decode, run({ CURL, "-s", "-m", "2", READY }))
+        out.connected = ok and type(ready) == "table" and ready.status == 200 and (ready.readyConnections or 0) > 0
+        if out.gate and st.gate_fqdn == r.fqdn then out.gate_ok = st.gate_ok end
+    end
+    return out
+end
+
 function M.get_status()
     local cfg, st = read_json(CONFIG), read_json(STATE)
     local mine = cfg.fqdn ~= nil and st.fqdn == cfg.fqdn
+    local rem = remote_status()
+    local dot
+    if cfg.enabled or rem.enabled then
+        dot = "ok"
+        if cfg.enabled and not (mine and st.ip and not st.error) then dot = "warn" end
+        if rem.enabled and (rem.error or not rem.connected) then dot = "warn" end
+    end
     return {
         has_token = exists(AUTH),
         enabled = cfg.enabled == true,
@@ -229,6 +435,8 @@ function M.get_status()
         error = mine and st.error or nil,
         age = mine and st.checked and os.time() - st.checked or nil,
         behind_nat = behind_nat(),
+        remote = rem,
+        dot = dot,
     }
 end
 
@@ -237,7 +445,7 @@ function M.get_zones(args)
     if not auth then return { error = problem } end
     local zones, page, pages = {}, 1, 1
     repeat
-        local r, err = api(auth, "GET", "/zones?per_page=50&page=" .. page)
+        local r, err = api(auth, "GET", "/zones?per_page=50&page=" .. page, nil, NEED_ZONES)
         if not r then
             os.remove(AUTH .. ".try")
             return { error = err }
@@ -266,6 +474,7 @@ function M.check_name(args)
     return { fqdn = fqdn, current = found.record and found.record.content or nil, ip = public_ip() }
 end
 
+-- Dynamic DNS on or off (the page's first Apply step)
 function M.apply(args)
     local cfg = read_json(CONFIG)
     if args.enabled ~= true then
@@ -276,6 +485,9 @@ function M.apply(args)
     local short, fqdn = full_name(args.zone, args.name)
     if not fqdn then return { error = "That name has characters a web address cannot have." } end
     if not is_id(args.zone_id) then return { error = "Pick a domain first." } end
+    if cfg.remote and cfg.remote.enabled and cfg.remote.fqdn == fqdn then
+        return { error = "Remote access already uses " .. fqdn .. ". Pick another name." }
+    end
     if args.token and args.token ~= "" then
         local t = clean_token(args.token)
         if not t then return { error = "That does not look like a Cloudflare token." } end
@@ -283,24 +495,424 @@ function M.apply(args)
     elseif not exists(AUTH) then
         return { error = "Paste your API token first." }
     end
-    write_private(CONFIG, cjson.encode({
-        enabled = true, zone_id = args.zone_id, zone = args.zone:lower(), name = short, fqdn = fqdn,
-    }))
-    update(true)
+    cfg.enabled, cfg.zone_id, cfg.zone, cfg.name, cfg.fqdn = true, args.zone_id, args.zone:lower(), short, fqdn
+    write_private(CONFIG, cjson.encode(cfg))
+    ddns_update(true)
     return M.get_status()
 end
 
+local function set_remote_error(text)
+    local st = read_json(STATE)
+    st.remote_error = text
+    save_state(st)
+end
+
+-- Remote access on, changed or off (the page's second Apply step)
+function M.apply_remote(args)
+    local cfg = read_json(CONFIG)
+    local old = cfg.remote or {}
+    if args.enabled ~= true then
+        if old.tunnel_id or old.dns_id or old.access_id then
+            if not exists(AUTH) then return { error = "Paste your API token first, so the tunnel can be removed from Cloudflare." } end
+            tunnel_ctl("stop")
+            local problems = teardown(AUTH, old)
+            if #problems > 0 then return { error = problems[1] } end
+        end
+        tunnel_down()
+        old.enabled, old.tunnel_id, old.dns_id, old.access_id, old.aud, old.team = false, nil, nil, nil, nil, nil
+        save_remote(cfg, old)
+        set_remote_error(nil)
+        return M.get_status()
+    end
+
+    local short, fqdn = full_name(args.zone, args.name)
+    if not fqdn or short == "" then return { error = "Pick a name for remote access, like router." } end
+    if not is_id(args.zone_id) then return { error = "Pick a domain first." } end
+    if cfg.enabled and cfg.fqdn == fqdn then return { error = "Dynamic DNS already uses " .. fqdn .. ". Pick another name." } end
+    local gate = args.gate ~= false
+    local auto = gate and args.auto ~= false
+    local emails, bad = parse_emails(args.emails)
+    if not emails then return { error = bad .. " is not an email address." } end
+    if gate and #emails == 0 then return { error = "Type the email that may log in." } end
+
+    if args.token and args.token ~= "" then
+        local t = clean_token(args.token)
+        if not t then return { error = "That does not look like a Cloudflare token." } end
+        save_token(AUTH, t)
+    elseif not exists(AUTH) then
+        return { error = "Paste your API token first." }
+    end
+
+    local function fail(err)
+        set_remote_error(err)
+        return { error = err }
+    end
+
+    -- a different name or domain than before: take the old one down first
+    local r = old
+    if r.fqdn and (r.fqdn ~= fqdn or r.zone_id ~= args.zone_id) and (r.tunnel_id or r.dns_id or r.access_id) then
+        tunnel_ctl("stop")
+        local problems = teardown(AUTH, r)
+        if #problems > 0 then return fail(problems[1]) end
+        r = {}
+    end
+
+    local acc, err = account_of(AUTH, args.zone_id)
+    if not acc then return fail(err) end
+    r.enabled, r.zone_id, r.zone, r.name, r.fqdn, r.account_id = true, args.zone_id, args.zone:lower(), short, fqdn, acc
+    r.gate, r.auto, r.emails = gate, auto, emails
+
+    -- the tunnel
+    local tid = r.tunnel_id
+    if tid then
+        local res = api(AUTH, "GET", tunnel_path(acc, tid), nil, NEED_TUNNEL)
+        local gone_at = res and type(res.result) == "table" and res.result.deleted_at
+        if not res or type(res.result) ~= "table" or (gone_at ~= nil and gone_at ~= cjson.null) then tid = nil end
+    end
+    if not tid then
+        local host = first_line("/proc/sys/kernel/hostname") or "router"
+        local res, e = api(AUTH, "POST", "/accounts/" .. acc .. "/cfd_tunnel",
+            { name = "glinet-" .. host:gsub("[^%w%-]", "") .. "-" .. os.date("%m%d%H%M"), config_src = "cloudflare" }, NEED_TUNNEL)
+        if not res then return fail(e) end
+        tid = res.result.id
+        r.tunnel_id = tid
+        save_remote(cfg, r)
+    end
+    local tok, e = api(AUTH, "GET", tunnel_path(acc, tid, "/token"), nil, NEED_TUNNEL)
+    if not tok or type(tok.result) ~= "string" then return fail(e or "Cloudflare did not give the tunnel a key.") end
+    write_private(TTOKEN, tok.result)
+    local ing, e2 = api(AUTH, "PUT", tunnel_path(acc, tid, "/configurations"), { config = { ingress = {
+        { hostname = fqdn, service = "http://127.0.0.1:8480", originRequest = {} },
+        { service = "http_status:404" } } } }, NEED_TUNNEL)
+    if not ing then return fail(e2) end
+
+    -- the login in front, made before the name exists, so the name is never open
+    if gate then
+        local org, e3, c3 = api(AUTH, "GET", "/accounts/" .. acc .. "/access/organizations", nil, NEED_ORG)
+        if not org or type(org.result) ~= "table" or type(org.result.auth_domain) ~= "string" then
+            if c3 == 9109 or c3 == 10000 or c3 == 9106 or c3 == 10001 or c3 == 1000 or c3 == 6003 or c3 == 6111 or e3 == "Could not reach Cloudflare. Check the internet connection." then
+                return fail(e3)
+            end
+            return fail("Cloudflare Zero Trust is not set up on this account yet. Open one.dash.cloudflare.com once, pick a team name, then try again." ..
+                (e3 and (" (" .. e3 .. ")") or ""))
+        end
+        local team = org.result.auth_domain
+        local body = {
+            name = "GL.iNet remote access " .. fqdn, domain = fqdn, type = "self_hosted",
+            session_duration = "24h", app_launcher_visible = false,
+            policies = { { name = "Allowed emails", decision = "allow", include = include_rules(emails), precedence = 1 } },
+        }
+        local app, e4
+        if r.access_id then app, e4 = api(AUTH, "PUT", "/accounts/" .. acc .. "/access/apps/" .. r.access_id, body, NEED_ACCESS) end
+        if not app then app, e4 = api(AUTH, "POST", "/accounts/" .. acc .. "/access/apps", body, NEED_ACCESS) end
+        if not app or type(app.result) ~= "table" or not app.result.aud then return fail(e4 or "Cloudflare did not create the login.") end
+        r.access_id, r.aud, r.team = app.result.id, app.result.aud, team
+        save_remote(cfg, r)
+    elseif r.access_id then
+        api(AUTH, "DELETE", "/accounts/" .. acc .. "/access/apps/" .. r.access_id, nil, NEED_ACCESS)
+        r.access_id, r.aud, r.team = nil, nil, nil
+    end
+
+    -- the name
+    local target = tid .. ".cfargotunnel.com"
+    local recs, e5 = api(AUTH, "GET", "/zones/" .. args.zone_id .. "/dns_records?name=" .. fqdn, nil, NEED_DNS)
+    if not recs then return fail(e5) end
+    local mine
+    for _, rec in ipairs(recs.result or {}) do
+        if rec.type == "CNAME" and tostring(rec.content):match("%.cfargotunnel%.com$") and rec.id == r.dns_id then mine = rec
+        else return fail(fqdn .. " is already used in Cloudflare. Pick another name.") end
+    end
+    local dns = { type = "CNAME", name = fqdn, content = target, proxied = true, ttl = 1, comment = "GL.iNet remote access" }
+    local d, e6
+    if mine then d, e6 = api(AUTH, "PUT", "/zones/" .. args.zone_id .. "/dns_records/" .. mine.id, dns, NEED_DNS)
+    else d, e6 = api(AUTH, "POST", "/zones/" .. args.zone_id .. "/dns_records", dns, NEED_DNS) end
+    if not d then return fail(e6) end
+    r.dns_id = d.result.id
+
+    save_remote(cfg, r)
+    write_private(DOOR, cjson.encode({ team = r.team, aud = r.aud, emails = emails, auto = auto and gate }))
+    set_remote_error(nil)
+    local st = read_json(STATE)
+    st.gate_ok, st.gate_fqdn, st.gate_at = nil, nil, nil
+    save_state(st)
+    tunnel_up(true)
+    return M.get_status()
+end
+
+-- remove the saved token and turn both features off; the problems come back as a list
 function M.forget()
+    local problems = {}
+    local cfg = read_json(CONFIG)
+    local r = cfg.remote
+    if r and (r.tunnel_id or r.dns_id or r.access_id) and exists(AUTH) then
+        tunnel_ctl("stop")
+        problems = teardown(AUTH, r)
+    end
+    tunnel_down()
     os.remove(AUTH)
     os.remove(CONFIG)
     os.remove(STATE)
-    return M.get_status()
+    local s = M.get_status()
+    s.problems = problems
+    return s
 end
 
-if not ngx and arg and arg[1] == "run" then update(arg[2] == "force") end
+if not ngx and arg and arg[1] == "run" then
+    ddns_update(arg[2] == "force")
+    remote_watch()
+end
 
 return M
 LUA
+}
+
+# What signs you in after the Cloudflare login. nginx runs this for the first page
+# that arrives through the tunnel. It trusts nothing it cannot check: no valid
+# Cloudflare proof means the normal router login page.
+write_door() {
+    put "$DOORLUA" <<'LUA'
+local cjson = require "cjson"
+local ubus = require "oui.ubus"
+
+local DIR = "/etc/cloudflare-ddns"
+local CACHE = "/tmp/cloudflare-door"
+local OPENSSL = "/usr/bin/openssl"
+local CURL = "/usr/bin/curl"
+
+local function read(path)
+    local f = io.open(path, "rb")
+    if not f then return nil end
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+
+local function write(path, s)
+    local f = io.open(path, "wb")
+    if not f then return false end
+    f:write(s)
+    f:close()
+    return true
+end
+
+-- GL's web server has its own ngx.pipe: it runs a command and returns what it printed
+local function spawn(argv)
+    local p = ngx.pipe.spawn(argv)
+    if not p then return nil end
+    return p:stdout_read_all() or ""
+end
+
+local function b64url(s)
+    s = s:gsub("%-", "+"):gsub("_", "/")
+    return ngx.decode_base64(s .. string.rep("=", (4 - #s % 4) % 4))
+end
+
+local function log(msg) ngx.log(ngx.NOTICE, "cloudflare sign-in: ", msg) end
+
+-- Cloudflare's public keys for this team, kept on disk. Asked again only when a
+-- key we do not have shows up, and never more than once in 5 minutes.
+local function key_file(kid, team)
+    local pem = CACHE .. "/" .. kid .. ".pem"
+    if read(pem) then return pem end
+    local stamp = CACHE .. "/asked"
+    local last = tonumber(read(stamp) or "0") or 0
+    if ngx.time() - last < 300 then return nil end
+    os.execute("mkdir -p " .. CACHE)
+    write(stamp, tostring(ngx.time()))
+    local body = spawn({ CURL, "-sS", "-m", "8", "https://" .. team .. "/cdn-cgi/access/certs" })
+    local ok, certs = pcall(cjson.decode, body or "")
+    if not ok or type(certs) ~= "table" or type(certs.public_certs) ~= "table" then return nil end
+    for _, c in ipairs(certs.public_certs) do
+        if type(c.kid) == "string" and c.kid:match("^%x+$") and type(c.cert) == "string" then
+            local crt = CACHE .. "/" .. c.kid .. ".crt"
+            write(crt, c.cert)
+            local pub = spawn({ OPENSSL, "x509", "-in", crt, "-pubkey", "-noout" })
+            if pub and pub:find("BEGIN PUBLIC KEY", 1, true) then write(CACHE .. "/" .. c.kid .. ".pem", pub) end
+        end
+    end
+    return read(pem) and pem or nil
+end
+
+local function allowed(email, list)
+    email = tostring(email or ""):lower()
+    for _, e in ipairs(list) do
+        if e == email or (e:sub(1, 1) == "@" and email:sub(-#e) == e) then return true end
+    end
+    return false
+end
+
+-- true and the email when the token is Cloudflare's, for this app, and still good
+local function verify(jwt, cfg)
+    local h, p, sig = jwt:match("^([%w_%-]+)%.([%w_%-]+)%.([%w_%-]+)$")
+    if not h then return nil, "not a token" end
+    local ok1, head = pcall(cjson.decode, b64url(h) or "")
+    local ok2, claims = pcall(cjson.decode, b64url(p) or "")
+    if not (ok1 and ok2 and type(head) == "table" and type(claims) == "table") then return nil, "unreadable" end
+    if head.alg ~= "RS256" or type(head.kid) ~= "string" or not head.kid:match("^%x+$") then return nil, "wrong kind of key" end
+
+    local now = ngx.time()
+    if claims.iss ~= "https://" .. cfg.team then return nil, "wrong issuer" end
+    local aud = claims.aud
+    local aud_ok = aud == cfg.aud
+    if type(aud) == "table" then
+        for _, a in ipairs(aud) do if a == cfg.aud then aud_ok = true end end
+    end
+    if not aud_ok then return nil, "wrong app" end
+    if (tonumber(claims.exp) or 0) <= now then return nil, "expired" end
+    if (tonumber(claims.nbf) or 0) > now + 60 then return nil, "not yet valid" end
+    if not allowed(claims.email, cfg.emails or {}) then return nil, "email not allowed" end
+
+    local pem = key_file(head.kid, cfg.team)
+    if not pem then return nil, "no key for it" end
+    os.execute("mkdir -p " .. CACHE)
+    local tag = CACHE .. "/t" .. ngx.var.connection .. "-" .. ngx.var.connection_requests
+    local sigbin = b64url(sig)
+    if not sigbin or not write(tag .. ".sig", sigbin) or not write(tag .. ".dat", h .. "." .. p) then return nil, "no disk" end
+    local out = spawn({ OPENSSL, "dgst", "-sha256", "-verify", pem, "-signature", tag .. ".sig", tag .. ".dat" })
+    os.remove(tag .. ".sig")
+    os.remove(tag .. ".dat")
+    if not out or not out:find("Verified OK", 1, true) then return nil, "bad signature" end
+    return true, claims.email
+end
+
+local function session_ok(sid)
+    local s = ubus.call("gl-session", "session", { sid = sid })
+    return type(s) == "table" and s.username ~= nil
+end
+
+-- the router's own login, done with the stored password hash so nobody types it
+local function sign_in()
+    local ch = ubus.call("gl-session", "challenge", { username = "root" })
+    if type(ch) ~= "table" or ch.code ~= 0 or type(ch.data) ~= "table" then return nil end
+    local d = ch.data
+    local stored
+    for line in io.lines("/etc/shadow") do
+        stored = line:match("^root:([^:]*):")
+        if stored then break end
+    end
+    local prefix = "$" .. tostring(d.alg) .. "$" .. tostring(d.salt) .. "$"
+    if not stored or stored:sub(1, #prefix) ~= prefix then return nil end
+    -- the text goes through a private temp file, so it never shows in a process list
+    local tmp = CACHE .. "/h" .. ngx.var.connection .. "-" .. ngx.var.connection_requests
+    os.execute("umask 077; mkdir -p " .. CACHE)
+    if not write(tmp, "root:" .. stored .. ":" .. tostring(d.nonce)) then return nil end
+    local sum = spawn({ "/usr/bin/sha256sum", tmp })
+    os.remove(tmp)
+    local hash = sum and sum:match("^(%x+)")
+    if not hash then return nil end
+    local res = ubus.call("gl-session", "login", { username = "root", hash = hash })
+    if type(res) ~= "table" or res.code ~= 0 or type(res.data) ~= "table" then return nil end
+    return res.data.sid
+end
+
+local cfg = cjson.decode(read(DIR .. "/door.json") or "{}")
+if type(cfg) ~= "table" or not cfg.auto or not cfg.team or not cfg.aud then return end
+
+local cookie = ngx.var.http_cookie or ""
+local sid = cookie:match("Admin%-Token=([%w]+)")
+if sid and session_ok(sid) then return end
+
+local jwt = ngx.var.http_cf_access_jwt_assertion
+if not jwt or jwt == "" then return end
+local ok, who = verify(jwt, cfg)
+if not ok then
+    log("refused: " .. tostring(who))
+    return
+end
+local new = sign_in()
+if not new then
+    log("could not sign in " .. who)
+    return
+end
+local secure = ngx.var.http_x_forwarded_proto == "https" and "; Secure" or ""
+ngx.var.cf_cookie = "Admin-Token=" .. new .. "; Path=/; SameSite=Lax" .. secure
+log("signed in " .. who)
+LUA
+}
+
+# A door only the tunnel program can reach (127.0.0.1). It hands everything to the
+# normal admin page, and signs you in first when the Cloudflare proof is good.
+write_nginx() {
+    put "$NGX_CONF" <<'NGX'
+# cloudflare-ddns: where the Cloudflare tunnel on this router connects
+server {
+    listen 127.0.0.1:8480;
+    set $cf_cookie "";
+    client_max_body_size 512m;
+    proxy_http_version 1.1;
+    proxy_read_timeout 300s;
+    proxy_set_header Host $http_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $http_connection;
+    proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
+    proxy_set_header Cf-Access-Jwt-Assertion "";
+
+    location = / {
+        access_by_lua_file /etc/cloudflare-ddns/door.lua;
+        add_header Set-Cookie $cf_cookie;
+        proxy_pass http://127.0.0.1:80;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:80;
+    }
+}
+NGX
+}
+
+write_tunnel_init() {
+    put "$TUNNEL_INIT" <<EOF
+#!/bin/sh /etc/rc.common
+START=99
+USE_PROCD=1
+
+start_service() {
+    [ -x $BIN ] && [ -s $TTOKEN ] || return 0
+    procd_open_instance
+    procd_set_param command $BIN --no-autoupdate tunnel --metrics 127.0.0.1:20241 run --token-file $TTOKEN
+    procd_set_param env GOMEMLIMIT=64MiB
+    procd_set_param respawn 3600 5 0
+    procd_set_param stdout 1
+    procd_set_param stderr 1
+    procd_close_instance
+}
+EOF
+    chmod 755 "$TUNNEL_INIT"
+}
+
+# fetch: download Cloudflare's tunnel program (checked), then start the tunnel
+fetch_bin() {
+    mkdir -p "$RUN"
+    mkdir "$RUN/fetch.lock" 2>/dev/null || {
+        # a lock left behind by a crash does not block for ever
+        [ -n "$(find "$RUN/fetch.lock" -mmin +10 2>/dev/null)" ] && rmdir "$RUN/fetch.lock" 2>/dev/null
+        mkdir "$RUN/fetch.lock" 2>/dev/null || return 0
+    }
+    if [ -x "$BIN" ] && echo "$CF_SHA  $BIN" | sha256sum -c >/dev/null 2>&1; then
+        rm -f "$RUN/fetch"
+    else
+        echo downloading >"$RUN/fetch"
+        free="$(df -k /overlay | tail -n 1 | awk '{print $4}')"
+        if [ "${free:-0}" -lt 56000 ]; then
+            echo "error:Not enough space on the router. Free up about 55 MB first." >"$RUN/fetch"
+            rmdir "$RUN/fetch.lock"; return 1
+        fi
+        if wget -qO "$RUN/cloudflared.new" "$CF_URL" &&
+            echo "$CF_SHA  $RUN/cloudflared.new" | sha256sum -c >/dev/null 2>&1 &&
+            cp "$RUN/cloudflared.new" "$BIN.new" && chmod 755 "$BIN.new" && mv "$BIN.new" "$BIN"; then
+            rm -f "$RUN/fetch"
+        else
+            echo "error:Could not download Cloudflare's tunnel program. It will try again in a few minutes." >"$RUN/fetch"
+            rm -f "$RUN/cloudflared.new" "$BIN.new"
+            rmdir "$RUN/fetch.lock"; return 1
+        fi
+        rm -f "$RUN/cloudflared.new"
+    fi
+    rmdir "$RUN/fetch.lock"
+    if [ -s "$TTOKEN" ]; then
+        "$TUNNEL_INIT" enable >/dev/null 2>&1
+        "$TUNNEL_INIT" restart >/dev/null 2>&1
+    fi
 }
 
 write_page() {
@@ -308,13 +920,18 @@ write_page() {
 (function () {
   "use strict";
   var TOKEN_URL = "https://dash.cloudflare.com/profile/api-tokens";
+  var ZT_URL = "https://one.dash.cloudflare.com/";
   var CSS = [
-    ".cf-wrap{padding:20px 0}.cf-main{max-width:635px;color:var(--text-weak)}",
-    ".cf-note{padding:12px 15px;border-radius:4px;margin-bottom:10px;line-height:1.5;background:rgba(82,114,247,.09)}",
+    ".cf-wrap{padding:20px 0}.cf-main{max-width:635px;color:var(--text-weak)}.cf-gap{margin-bottom:16px}",
+    ".cf-note{padding:12px 15px;border-radius:4px;margin:10px 0;line-height:1.5;background:rgba(82,114,247,.09)}",
     ".cf-ok{background:rgba(0,200,180,.1);color:#00a896}",
     ".cf-warn{background:rgba(245,166,35,.13);color:#b87408}",
+    ".cf-danger{background:rgba(224,52,52,.12);color:#d12b2b;font-weight:600}",
+    ".cf-head{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:6px 15px 14px;border-bottom:1px solid var(--divider)}",
+    ".cf-title{font-size:16px;font-weight:600;color:var(--text-main)}.cf-desc{font-size:12px;margin-top:2px}",
     ".cf-list{list-style:none;margin:0;padding:0}",
     ".cf-list>li{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;min-height:50px;padding:10px 15px;border-bottom:1px solid var(--divider)}",
+    ".cf-list>li:last-child{border-bottom:none}",
     ".cf-list>li.cf-inline{align-items:center}",
     ".cf-label{flex:none;line-height:34px}",
     ".cf-control{width:380px;max-width:100%;text-align:right}",
@@ -322,9 +939,11 @@ write_page() {
     ".cf-control .el-input,.cf-control .el-select{flex:1;width:100%}",
     ".cf-sub{font-size:12px;margin-top:6px;text-align:left;word-break:break-all}",
     ".cf-link{color:#5272f7;cursor:pointer;margin-right:16px}",
+    ".cf-sec{display:flex;align-items:center;gap:8px;padding:14px 15px 0;font-weight:600;color:var(--text-main)}",
+    ".cf-badge{font-size:11px;font-weight:600;padding:1px 8px;border-radius:4px;background:rgba(0,200,180,.12);color:#00a896}",
     ".cf-help{margin:8px 0 0;padding:10px 12px 10px 32px;text-align:left;line-height:1.6;border-radius:4px;background:var(--background-subtitle);list-style:decimal}",
     ".cf-help li{list-style:decimal;padding:3px 0}.cf-help a{color:#5272f7}.cf-help b{font-weight:700}",
-    ".cf-btns{display:flex;justify-content:center;padding-top:20px}.cf-btns .btn-item{min-width:124px}",
+    ".cf-btns{display:flex;justify-content:center;padding-top:4px}.cf-btns .btn-item{min-width:124px}",
     "@media(max-width:600px){.cf-list>li{flex-direction:column;align-items:stretch;gap:4px}",
     ".cf-list>li.cf-inline{flex-direction:row;align-items:center}.cf-label{line-height:24px}",
     ".cf-list>li.cf-inline .cf-control{width:auto}.cf-control{width:100%}}"
@@ -333,37 +952,59 @@ write_page() {
   function rpc(method, args) {
     return window.$rpcRequest("call", ["sid", "cloudflare_ddns", method, args || {}]);
   }
+  function fqdnOf(zone, name) {
+    var n = name.trim().toLowerCase();
+    if (!zone) return "";
+    if (!n || n === zone) return zone;
+    return n.slice(-zone.length - 1) === "." + zone ? n : n + "." + zone;
+  }
 
   return {
     name: "cloudflareddns",
     data: function () {
-      return { status: null, token: "", zones: [], zoneId: "", name: "", enabled: false, busy: "", help: false };
+      return {
+        status: null, token: "", zones: [], busy: "", help: false,
+        d: { on: false, zone: "", name: "" },
+        r: { on: false, zone: "", name: "", gate: true, emails: "", auto: true }
+      };
     },
     computed: {
-      zone: function () {
-        var id = this.zoneId;
-        var z = this.zones.filter(function (z) { return z.id === id; })[0];
-        return z ? z.name : "";
+      zoneName: function () {
+        var zs = this.zones;
+        return function (id) {
+          var z = zs.filter(function (z) { return z.id === id; })[0];
+          return z ? z.name : "";
+        };
       },
-      fqdn: function () {
-        var zone = this.zone, n = this.name.trim().toLowerCase();
-        if (!zone) return "";
-        if (!n || n === zone) return zone;
-        return n.slice(-zone.length - 1) === "." + zone ? n : n + "." + zone;
+      dFqdn: function () { return fqdnOf(this.zoneName(this.d.zone), this.d.name); },
+      rFqdn: function () { return fqdnOf(this.zoneName(this.r.zone), this.r.name); },
+      dChanged: function () {
+        var s = this.status, d = this.d;
+        if (!s) return false;
+        if (!s.enabled) return d.on;
+        return !d.on || !!s.error || d.zone !== s.zone_id || d.name.trim().toLowerCase() !== (s.name || "");
+      },
+      rChanged: function () {
+        var s = this.status, r = this.r;
+        if (!s) return false;
+        var rs = s.remote || {};
+        if (!rs.enabled) return r.on;
+        return !r.on || !!rs.error || r.zone !== rs.zone_id || r.name.trim().toLowerCase() !== (rs.name || "") ||
+          r.gate !== rs.gate || r.auto !== rs.auto || r.emails.trim().toLowerCase() !== (rs.emails || []).join(", ");
       },
       canApply: function () {
         var s = this.status;
         if (!s || this.busy) return false;
-        if (!this.enabled) return s.enabled;
-        if (!this.zoneId || !(s.has_token || this.token.trim())) return false;
-        return !s.enabled || !!s.error || !!this.token.trim() ||
-          this.zoneId !== s.zone_id || this.name.trim().toLowerCase() !== (s.name || "");
+        var typed = !!this.token.trim();
+        if (this.d.on && (!this.d.zone || !(s.has_token || typed))) return false;
+        if (this.r.on && (!this.r.zone || !this.r.name.trim() || !(s.has_token || typed))) return false;
+        return this.dChanged || this.rChanged || (typed && (this.d.on || this.r.on));
       }
     },
     created: function () {
       var vm = this;
       vm.refresh(true);
-      vm.timer = setInterval(function () { vm.refresh(false); }, 30000);
+      vm.timer = setInterval(function () { vm.refresh(false); }, 10000);
     },
     beforeDestroy: function () { clearInterval(this.timer); },
     methods: {
@@ -372,10 +1013,14 @@ write_page() {
         return rpc("get_status").then(function (s) {
           vm.status = s;
           if (!fill) return;
-          vm.enabled = s.enabled;
-          vm.name = s.name || "";
-          vm.zones = s.zone_id ? [{ id: s.zone_id, name: s.zone }] : [];
-          vm.zoneId = s.zone_id || "";
+          var rs = s.remote || {};
+          vm.d = { on: s.enabled, zone: s.zone_id || "", name: s.name || "" };
+          vm.r = { on: rs.enabled, zone: rs.zone_id || "", name: rs.name || "", gate: rs.gate !== false,
+            emails: (rs.emails || []).join(", "), auto: rs.auto !== false };
+          var zs = [];
+          if (s.zone_id) zs.push({ id: s.zone_id, name: s.zone });
+          if (rs.zone_id && rs.zone_id !== s.zone_id) zs.push({ id: rs.zone_id, name: rs.zone });
+          vm.zones = zs;
           vm.help = !s.has_token;
         });
       },
@@ -387,24 +1032,11 @@ write_page() {
           if (r.error) return vm.fail(r.error);
           vm.busy = "";
           vm.zones = r.zones;
-          if (!r.zones.some(function (z) { return z.id === vm.zoneId; }))
-            vm.zoneId = r.zones.length === 1 ? r.zones[0].id : "";
+          [vm.d, vm.r].forEach(function (f) {
+            if (!r.zones.some(function (z) { return z.id === f.zone; }))
+              f.zone = r.zones.length === 1 ? r.zones[0].id : "";
+          });
           vm.$message.success("Found " + r.zones.length + (r.zones.length === 1 ? " domain" : " domains"));
-        }).catch(function () { vm.busy = ""; });
-      },
-      values: function () {
-        return { enabled: this.enabled, token: this.token.trim(), zone_id: this.zoneId, zone: this.zone, name: this.name.trim() };
-      },
-      apply: function () {
-        var vm = this;
-        if (!vm.enabled) return vm.send();
-        vm.busy = "apply";
-        rpc("check_name", vm.values()).then(function (r) {
-          if (r.error) return vm.fail(r.error);
-          if (!r.current || r.current === r.ip) return vm.send();
-          vm.busy = "";
-          vm.ask(r.fqdn + " already points to " + r.current + ". Change it to this router" + (r.ip ? " (" + r.ip + ")" : "") + "?",
-            "Change it", vm.send);
         }).catch(function () { vm.busy = ""; });
       },
       ask: function (text, button, then) {
@@ -414,96 +1046,192 @@ write_page() {
           title: vm.$t("core.caution"), confirmText: button, contentType: "vnode", onConfirm: then
         });
       },
-      send: function () {
+      ddnsValues: function () {
+        var d = this.d;
+        return { enabled: d.on, token: this.token.trim(), zone_id: d.zone, zone: this.zoneName(d.zone), name: d.name.trim() };
+      },
+      remoteValues: function () {
+        var r = this.r;
+        return { enabled: r.on, token: this.token.trim(), zone_id: r.zone, zone: this.zoneName(r.zone), name: r.name.trim(),
+          gate: r.gate, emails: r.emails.trim(), auto: r.auto };
+      },
+      apply: function () {
         var vm = this;
         vm.busy = "apply";
-        rpc("apply", vm.values()).then(function (r) {
-          if (r.has_token === undefined) return vm.fail(r.error);
+        vm.stepDdns(function () { vm.stepRemote(function () { vm.finish(); }); });
+      },
+      stepDdns: function (next) {
+        var vm = this;
+        if (!vm.dChanged && !(vm.token.trim() && vm.d.on)) return next();
+        if (!vm.d.on) return vm.sendDdns(next);
+        rpc("check_name", vm.ddnsValues()).then(function (r) {
+          if (r.error) return vm.fail(r.error);
+          if (!r.current || r.current === r.ip) return vm.sendDdns(next);
           vm.busy = "";
-          vm.status = r;
-          vm.token = "";
-          vm.help = false;
-          vm.name = r.name || "";
-          if (r.enabled && r.error) vm.$message.error(r.error);
-          else vm.$message.success("Saved");
+          vm.ask(r.fqdn + " already points to " + r.current + ". Change it to this router" + (r.ip ? " (" + r.ip + ")" : "") + "?",
+            "Change it", function () { vm.busy = "apply"; vm.sendDdns(next); });
         }).catch(function () { vm.busy = ""; });
+      },
+      sendDdns: function (next) {
+        var vm = this;
+        rpc("apply", vm.ddnsValues()).then(function (r) {
+          if (r.has_token === undefined) return vm.fail(r.error);
+          vm.status = r;
+          if (r.enabled && r.error) return vm.fail(r.error);
+          next();
+        }).catch(function () { vm.busy = ""; });
+      },
+      stepRemote: function (next) {
+        var vm = this;
+        if (!vm.rChanged && !(vm.token.trim() && vm.r.on)) return next();
+        rpc("apply_remote", vm.remoteValues()).then(function (r) {
+          if (r.has_token === undefined) return vm.fail(r.error);
+          vm.status = r;
+          next();
+        }).catch(function () { vm.busy = ""; });
+      },
+      finish: function () {
+        var vm = this;
+        vm.busy = "";
+        vm.token = "";
+        vm.help = false;
+        vm.refresh(true).then(function () { vm.$message.success("Saved"); });
       },
       forget: function () {
         var vm = this;
-        vm.ask("Remove the saved token and turn Cloudflare DDNS off? The record in Cloudflare stays.", "Remove", function () {
-          rpc("forget").then(function () { vm.token = ""; vm.refresh(true); });
-        });
+        vm.ask("Remove the saved token and turn both features off? Remote access is also removed from Cloudflare. The Dynamic DNS record stays.",
+          "Remove", function () {
+            vm.busy = "forget";
+            rpc("forget").then(function (r) {
+              vm.busy = "";
+              vm.token = "";
+              if (r.problems && r.problems.length) vm.$message.error(r.problems[0]);
+              vm.refresh(true);
+            }).catch(function () { vm.busy = ""; });
+          });
       }
     },
     render: function (h) {
-      var vm = this, s = this.status || {};
+      var vm = this, s = this.status || {}, rs = s.remote || {};
       function row(label, control, cls) {
         return h("li", { class: cls }, [h("div", { class: "cf-label" }, [label]), h("div", { class: "cf-control" }, control)]);
       }
       function b(text) { return h("b", [text]); }
       function note(cls, text) { return h("div", { class: "cf-note " + cls }, [text]); }
-      function bind(key) { return { value: vm[key], callback: function (v) { vm[key] = v; } }; }
+      function bind(obj, key) { return { value: obj[key], callback: function (v) { obj[key] = v; } }; }
       function link(text, fn) { return h("span", { class: "cf-link", on: { click: fn } }, [text]); }
+      function head(title, desc, obj) {
+        return h("div", { class: "cf-head" }, [
+          h("div", [h("div", { class: "cf-title" }, [title]), h("div", { class: "cf-desc" }, [desc])]),
+          h("gl-switch", { attrs: { size: "small" }, model: bind(obj, "on") })
+        ]);
+      }
+      function zoneSelect(obj) {
+        return h("el-select", {
+          attrs: { placeholder: vm.zones.length ? "Pick a domain" : "Load domains first", "popper-class": "main-select", "no-data-text": "Load domains first" },
+          model: bind(obj, "zone")
+        }, vm.zones.map(function (z) { return h("el-option", { key: z.id, attrs: { label: z.name, value: z.id } }); }));
+      }
+      function card(children) {
+        return h("div", { class: "cf-gap" }, [h("gl-card", [h("div", { class: "cf-main" }, children)])]);
+      }
 
-      var body = [note("", "Keeps a name on your own Cloudflare domain pointed at this router.")];
-      if (s.enabled && s.error) body.push(note("cf-warn", s.error));
-      else if (s.enabled && s.ip)
-        body.push(note("cf-ok", s.fqdn + " points to " + s.ip + " (checked " +
-          (s.age < 60 ? "just now" : Math.round(s.age / 60) + " min ago") + ")"));
-      if (this.enabled && s.behind_nat)
-        body.push(note("cf-warn", "This router is behind another router. To connect from outside, forward the port on that router too."));
-
-      var rows = [row("Enable", [h("gl-switch", { attrs: { size: "small" }, model: bind("enabled") })], "cf-inline")];
-      if (this.enabled) {
-        var tokenArea = [
-          h("div", { class: "cf-line" }, [
-            h("el-input", {
-              attrs: { type: "password", autocomplete: "new-password",
-                placeholder: s.has_token ? "Saved. Paste to replace it" : "Paste your token" },
-              model: bind("token")
-            }),
-            h("gl-button", {
-              staticStyle: { margin: "0" },
-              attrs: { type: "primary", size: "small", disabled: !!this.busy || !(s.has_token || this.token.trim()) },
-              on: { click: this.loadZones }
-            }, [this.busy === "zones" ? "Loading..." : "Load domains"])
-          ]),
-          h("div", { class: "cf-sub" }, [
-            link(this.help ? "Hide the steps" : "How to get a token", function () { vm.help = !vm.help; }),
-            s.has_token ? link("Remove saved token", this.forget) : null
-          ])
-        ];
-        if (this.help)
-          tokenArea.push(h("ol", { class: "cf-help" }, [
-            h("li", ["Open ", h("a", { attrs: { href: TOKEN_URL, target: "_blank", rel: "noopener noreferrer" } }, ["Cloudflare API tokens"]), " and sign in."]),
-            h("li", ["Press ", b("Create Token"), ", then use the ", b("Edit zone DNS"), " template."]),
-            h("li", ["Under ", b("Permissions"), ", add one more: ", b("Zone, Zone, Read"), ". Without it your domains cannot be listed."]),
-            h("li", ["Under ", b("Zone Resources"), ", include your domain."]),
-            h("li", [b("Continue to summary"), ", then ", b("Create Token"), "."]),
-            h("li", ["Copy it and paste it above. Cloudflare shows it only once."])
-          ]));
-        rows.push(row("API token", tokenArea));
-        rows.push(row("Domain", [
-          h("el-select", {
-            attrs: { placeholder: this.zones.length ? "Pick a domain" : "Load domains first", "popper-class": "main-select", "no-data-text": "Load domains first" },
-            model: bind("zoneId")
-          }, this.zones.map(function (z) { return h("el-option", { key: z.id, attrs: { label: z.name, value: z.id } }); }))
+      // token
+      var tokenArea = [
+        h("div", { class: "cf-line" }, [
+          h("el-input", {
+            attrs: { type: "password", autocomplete: "new-password",
+              placeholder: s.has_token ? "Saved. Paste to replace it" : "Paste your token" },
+            model: bind(vm, "token")
+          }),
+          h("gl-button", {
+            staticStyle: { margin: "0" },
+            attrs: { type: "primary", size: "small", disabled: !!vm.busy || !(s.has_token || vm.token.trim()) },
+            on: { click: vm.loadZones }
+          }, [vm.busy === "zones" ? "Loading..." : "Load domains"])
+        ]),
+        h("div", { class: "cf-sub" }, [
+          link(vm.help ? "Hide the steps" : "How to get a token", function () { vm.help = !vm.help; }),
+          s.has_token ? link("Remove saved token", vm.forget) : null
+        ])
+      ];
+      if (vm.help)
+        tokenArea.push(h("ol", { class: "cf-help" }, [
+          h("li", ["Open ", h("a", { attrs: { href: TOKEN_URL, target: "_blank", rel: "noopener noreferrer" } }, ["Cloudflare API tokens"]), " and sign in."]),
+          h("li", ["Press ", b("Create Token"), ", then ", b("Create Custom Token"), "."]),
+          h("li", ["Add these permissions. Dynamic DNS needs only the last two."]),
+          h("li", [b("Account, Cloudflare Tunnel, Edit")]),
+          h("li", [b("Account, Access: Apps and Policies, Edit")]),
+          h("li", [b("Account, Access: Organizations, Identity Providers, and Groups, Read")]),
+          h("li", [b("Zone, DNS, Edit")]),
+          h("li", [b("Zone, Zone, Read")]),
+          h("li", ["Under ", b("Account Resources"), " and ", b("Zone Resources"), ", include your account and your domains."]),
+          h("li", [b("Continue to summary"), ", then ", b("Create Token"), ". Copy it and paste it above. Cloudflare shows it only once."])
         ]));
-        rows.push(row("Name", [
-          h("el-input", { attrs: { placeholder: "home (empty uses the domain itself)" }, model: bind("name") }),
-          this.fqdn ? h("div", { class: "cf-sub" }, ["Address: " + this.fqdn]) : null
+      var tokenCard = card([h("ul", { class: "cf-list" }, [row("API token", tokenArea)])]);
+
+      // dynamic dns
+      var ddnsBody = [head("Dynamic DNS", "Keeps a name pointed at this router's address", vm.d)];
+      if (vm.d.on) {
+        if (s.enabled && s.error) ddnsBody.push(note("cf-warn", s.error));
+        else if (s.enabled && s.ip)
+          ddnsBody.push(note("cf-ok", s.fqdn + " points to " + s.ip + " (checked " +
+            (s.age < 60 ? "just now" : Math.round(s.age / 60) + " min ago") + ")"));
+        if (s.behind_nat)
+          ddnsBody.push(note("cf-warn", "This router is behind another router. To connect from outside, forward the port on that router too."));
+        ddnsBody.push(h("ul", { class: "cf-list" }, [
+          row("Domain", [zoneSelect(vm.d)]),
+          row("Name", [
+            h("el-input", { attrs: { placeholder: "home (empty uses the domain itself)" }, model: bind(vm.d, "name") }),
+            vm.dFqdn ? h("div", { class: "cf-sub" }, ["Address: " + vm.dFqdn]) : null
+          ])
         ]));
       }
-      body.push(h("ul", { class: "cf-list" }, rows));
-      body.push(h("div", { class: "cf-btns" }, [
-        h("gl-button", { staticClass: "btn-item", attrs: { type: "primary", disabled: !this.canApply }, on: { click: this.apply } },
-          [this.busy === "apply" ? "Saving..." : "Apply"])
-      ]));
+
+      // remote access
+      var remBody = [head("Remote access", "Open this admin page from anywhere", vm.r)];
+      if (vm.r.on) {
+        if (!vm.r.gate)
+          remBody.push(note("cf-danger", "Not protected. Anyone on the internet can reach your router's login page. Turn on Cloudflare login first."));
+        else if (rs.enabled && rs.gate_ok === false)
+          remBody.push(note("cf-danger", "Cloudflare login is not active on " + rs.fqdn + ". Anyone on the internet can reach your router's login page."));
+        if (rs.enabled && rs.error) {
+          var ztHint = rs.error.indexOf("Zero Trust") >= 0;
+          remBody.push(h("div", { class: "cf-note cf-warn" }, [rs.error + " ",
+            ztHint ? h("a", { attrs: { href: ZT_URL, target: "_blank", rel: "noopener noreferrer" }, style: { color: "#5272f7" } }, ["Open Zero Trust"]) : null]));
+        } else if (rs.enabled && rs.fetching) remBody.push(note("", "Downloading Cloudflare's tunnel program (36 MB). This takes a minute."));
+        else if (rs.enabled && rs.connected) remBody.push(note(vm.r.gate ? "cf-ok" : "cf-warn", "Connected. https://" + rs.fqdn + " is live" + (rs.gate ? " and behind your Cloudflare login." : ".")));
+        else if (rs.enabled) remBody.push(note("cf-warn", "Not connected yet."));
+        var rows = [
+          row("Domain", [zoneSelect(vm.r)]),
+          row("Name", [
+            h("el-input", { attrs: { placeholder: "router" }, model: bind(vm.r, "name") }),
+            vm.rFqdn ? h("div", { class: "cf-sub" }, ["Address: " + vm.rFqdn]) : null
+          ])
+        ];
+        remBody.push(h("ul", { class: "cf-list" }, rows));
+        remBody.push(h("div", { class: "cf-sec" }, ["Protect it", h("span", { class: "cf-badge" }, ["Recommended"])]));
+        var prot = [row("Cloudflare login first", [h("gl-switch", { attrs: { size: "small" }, model: bind(vm.r, "gate") })], "cf-inline")];
+        if (vm.r.gate) {
+          prot.push(row("Allowed emails", [
+            h("el-input", { attrs: { placeholder: "you@gmail.com" }, model: bind(vm.r, "emails") }),
+            h("div", { class: "cf-sub" }, ["Only these emails get in. Separate several with commas. Cloudflare emails each a one-time code."])
+          ]));
+          prot.push(row("Skip the router password", [h("gl-switch", { attrs: { size: "small" }, model: bind(vm.r, "auto") })], "cf-inline"));
+        }
+        remBody.push(h("ul", { class: "cf-list" }, prot));
+      }
 
       return h("div", { staticClass: "cf-wrap" }, [
         h("style", [CSS]),
-        h("gl-title", { attrs: { title: "Dynamic DNS" } }),
-        h("gl-card", [h("div", { class: "cf-main" }, body)])
+        h("gl-title", { attrs: { title: "Cloudflare Integration" } }),
+        tokenCard,
+        card(ddnsBody),
+        card(remBody),
+        h("div", { class: "cf-btns" }, [
+          h("gl-button", { staticClass: "btn-item", attrs: { type: "primary", disabled: !vm.canApply }, on: { click: vm.apply } },
+            [vm.busy === "apply" ? "Saving..." : "Apply"])
+        ])
       ]);
     }
   };
@@ -511,7 +1239,7 @@ write_page() {
 JS
 }
 
-# patch_menu <firmware js> <output>: green dot while DDNS works, orange when not
+# patch_menu <firmware js> <output>: green dot while it works, orange when not
 patch_menu() {
     lua - "$1" "$2" <<'LUA'
 local s = assert(io.open(arg[1], "rb")):read("*a")
@@ -524,7 +1252,7 @@ local watch = [==[mixins:[{data:function(){return{cfDot:null}},created:function(
     .. [==[beforeDestroy:function(){this.cfGone=!0,clearTimeout(this.cfTimer)},methods:{cfPoll:function(){]==]
     .. [==[var v=this,next=function(){v.cfGone||(v.cfTimer=setTimeout(v.cfPoll,15000))};]==]
     .. [==[window.$rpcRequest("call",["sid","cloudflare_ddns","get_status",{}]).then(function(r){]==]
-    .. [==[v.cfDot=r.enabled?r.ip&&!r.error?"is-active":"is-connecting":null,next()}).catch(next)}}}],]==]
+    .. [==[v.cfDot=r.dot==="ok"?"is-active":r.dot==="warn"?"is-connecting":null,next()}).catch(next)}}}],]==]
 swap([==[name:"aside-nav",]==], [==[name:"aside-nav",]==] .. watch)
 swap([==[...E(c),]==], [==[...E(c),cloudflareddns:this.cfDot,]==])
 assert(io.open(arg[2], "wb")):write(s)
@@ -590,20 +1318,29 @@ restore_stock() {
 install_all() {
     [ -d /usr/lib/oui-httpd/rpc ] && [ -d /usr/share/oui/menu.d ] ||
         { echo "This needs a GL.iNet router on firmware 4.x."; return 1; }
-    mkdir -p "$APP_DIR" "${KEEP_LIST%/*}" && chmod 700 "$APP_DIR" || return 1
+    mkdir -p "$APP_DIR" "${KEEP_LIST%/*}" "$RUN" && chmod 700 "$APP_DIR" || return 1
     [ "$0" = "$APP" ] || cp "$0" "$APP" || return 1
 
     CHANGED=0
     write_core
+    write_door
+    write_nginx
     put "$RPC" <<EOF
 return dofile("$CORE")
 EOF
-    [ "$CHANGED" = 1 ] && reload_web
+    if [ "$CHANGED" = 1 ]; then
+        # never leave the admin page without its web server over a bad rule
+        if ! nginx -t -c /etc/nginx/nginx.conf >/dev/null 2>&1; then
+            rm -f "$NGX_CONF"
+            echo "The web server did not accept the remote access door, so it was left out."
+        fi
+        reload_web
+    fi
 
     write_page && gzip -9 -c /tmp/cloudflare-ddns-page.js >"$PAGE.new" && chmod 644 "$PAGE.new" && mv "$PAGE.new" "$PAGE"
     rm -f /tmp/cloudflare-ddns-page.js
     cat >"$MENU" <<'EOF'
-{"index":12,"view":"cloudflareddns","title":"Dynamic DNS","level":2,"parent":"applications","parent_icon":"application","parent_index":55,"show_mode":["router","wds","relay","mesh","ap"]}
+{"index":12,"view":"cloudflareddns","title":"Cloudflare Integration","level":2,"parent":"applications","parent_icon":"application","parent_index":55,"show_mode":["router","wds","relay","mesh","ap"]}
 EOF
 
     cat >"$HOTPLUG" <<EOF
@@ -612,6 +1349,7 @@ EOF
 EOF
     line="*/5 * * * * lua $CORE run # cloudflare-ddns"
     if ! grep -qF "$line" "$CRON" 2>/dev/null; then
+        sed -i '/# cloudflare-ddns$/d' "$CRON" 2>/dev/null
         echo "$line" >>"$CRON"
         /etc/init.d/cron enable
         /etc/init.d/cron restart
@@ -621,8 +1359,23 @@ EOF
     chmod 755 "$INIT"
     ln -sf "../init.d/cloudflare-ddns" "$BOOT_LINK"
     # Files a firmware upgrade keeps. The leading blank line guards against a
-    # previous list without a final newline.
-    printf '\n%s\n%s\n%s\n%s\n%s\n%s\n' "$APP" "$APP_DIR/config.json" "$APP_DIR/auth" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST"
+    # previous list without a final newline. The tunnel program is left out on
+    # purpose (it is 36 MB): it is downloaded again when it is missing.
+    printf '\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$APP" "$APP_DIR/config.json" "$APP_DIR/auth" "$TTOKEN" "$APP_DIR/door.json" \
+        "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST"
+
+    # the tunnel: only when remote access was set up (its key file exists)
+    CHANGED=0
+    write_tunnel_init
+    if [ -s "$TTOKEN" ]; then
+        "$TUNNEL_INIT" enable >/dev/null 2>&1
+        if [ -x "$BIN" ] && echo "$CF_SHA  $BIN" | sha256sum -c >/dev/null 2>&1; then
+            if [ "$CHANGED" = 1 ]; then "$TUNNEL_INIT" restart >/dev/null 2>&1
+            elif ! pidof cloudflared >/dev/null 2>&1; then "$TUNNEL_INIT" start >/dev/null 2>&1; fi
+        else
+            sh -c "sh $APP fetch </dev/null >/dev/null 2>&1 &"
+        fi
+    fi
 
     remove_stock
     add_dot
@@ -652,18 +1405,30 @@ self_update() {
 case "${1:-install}" in
     install)
         install_all || exit 1
-        echo "Cloudflare DDNS is ready: Applications > Dynamic DNS. Reload with Ctrl+F5." ;;
+        echo "Cloudflare Integration is ready: Applications > Cloudflare Integration. Reload with Ctrl+F5." ;;
+    fetch) fetch_bin ;;
     check)
         left="$(stock_installed)"
         echo "GL Dynamic DNS: ${left:-removed}"
         [ -f "$PAGE" ] && echo "Cloudflare page: installed" || echo "Cloudflare page: not installed"
         [ -f "$CORE" ] && lua -e "local s = dofile('$CORE').get_status()
-            print('Enabled: ' .. tostring(s.enabled) .. (s.fqdn and ('  ' .. s.fqdn) or ''))
-            print('Last result: ' .. (s.error or (s.ip and ('points to ' .. s.ip)) or 'none yet'))" ;;
+            print('Dynamic DNS: ' .. (s.enabled and ((s.fqdn or '?') .. '  ' .. (s.error or (s.ip and ('points to ' .. s.ip)) or 'no result yet')) or 'off'))
+            local r = s.remote
+            if not r.enabled then print('Remote access: off') else
+                print('Remote access: ' .. (r.fqdn or '?') .. '  ' .. (r.error or (r.fetching and 'downloading the tunnel program') or (r.connected and 'connected' or 'not connected')))
+                print('Cloudflare login first: ' .. tostring(r.gate) .. '   Skip the router password: ' .. tostring(r.auto))
+                if not r.gate then print('WARNING: not protected, anyone on the internet can reach the router login page.') end
+            end" ;;
     uninstall)
         sed -i '/# cloudflare-ddns$/d' "$CRON" 2>/dev/null && /etc/init.d/cron restart
-        rm -f "$HOTPLUG" "$PAGE" "$MENU" "$RPC" "$BOOT_LINK" "$INIT" "$KEEP_LIST" \
-            "$CORE" "$APP_DIR/config.json" "$APP_DIR/auth" "$APP" /tmp/cloudflare-ddns.json
+        if [ -f "$CORE" ]; then
+            left="$(lua -e "local r = dofile('$CORE').forget() for _, p in ipairs(r.problems or {}) do print(p) end")"
+            [ -n "$left" ] && printf 'Could not remove all of remote access from Cloudflare. Delete the tunnel, the login rule and the name by hand there:\n%s\n' "$left"
+        fi
+        [ -x "$TUNNEL_INIT" ] && { "$TUNNEL_INIT" stop; "$TUNNEL_INIT" disable; } >/dev/null 2>&1
+        rm -f "$HOTPLUG" "$PAGE" "$MENU" "$RPC" "$BOOT_LINK" "$INIT" "$KEEP_LIST" "$TUNNEL_INIT" "$NGX_CONF" \
+            "$CORE" "$DOORLUA" "$BIN" "$TTOKEN" "$APP_DIR/door.json" "$APP_DIR/config.json" "$APP_DIR/auth" "$APP" /tmp/cloudflare-ddns.json
+        rm -rf "$RUN" /tmp/cloudflare-door
         rmdir "$APP_DIR" 2>/dev/null
         restore_stock
         [ -f "/rom$HOME_JS" ] && cp "/rom$HOME_JS" "$HOME_JS"

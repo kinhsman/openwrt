@@ -11,13 +11,22 @@ Every script here:
 If the router has no `wget` with HTTPS support, run `opkg update && opkg install wget` first.
 After installing or undoing, reload the admin panel with Ctrl+F5 (Cmd+Shift+R on a Mac).
 
-## Cloudflare DDNS instead of GL's Dynamic DNS
-Removes GL's Dynamic DNS and puts a new page at Applications > Dynamic DNS: paste your own API token (the page shows how to make one), load your domains, pick one and a name. The address is checked every 5 minutes and when the internet reconnects. IPv4 only, not proxied. The menu shows a green dot while it works and an orange one when it does not.
+## Cloudflare Integration (Dynamic DNS and remote access)
+Removes GL's Dynamic DNS and puts one page at Applications > Cloudflare Integration. Paste one Cloudflare API token (the page shows how to make it), load your domains, then turn on what you want. Each switch has its own domain and name.
+
+- **Dynamic DNS:** keeps a name on your domain pointed at this router. Checked every 5 minutes and when the internet reconnects. IPv4 only, not proxied.
+- **Remote access:** opens this admin page from anywhere, at an address like `router.yourdomain.com`. It uses a Cloudflare tunnel, so you open no ports. The add-on makes the tunnel, the login rule and the name for you, and removes them when you turn it off. The tunnel program is 36 MB and is downloaded once (it is checked before use).
+
+**Protect it (do this).** Without it, anyone on the internet can open your router's login page. Keep "Cloudflare login first" on and list the emails that may log in. Cloudflare then asks for a one-time code sent to that email before the router page even loads. With "Skip the router password" on, you are signed in to the router straight after that. So only list emails you trust: whoever passes the Cloudflare login becomes full admin. To check it, open the address in a private window. You should see the Cloudflare login, not the router. The page shows a red banner when this is off.
+
+The token needs: Account Cloudflare Tunnel Edit, Account Access Apps and Policies Edit, Account Access Organizations Read, Zone DNS Edit, Zone Zone Read. Dynamic DNS alone needs only the last two. Remote access with the login needs a free Cloudflare Zero Trust team, which you make once at one.dash.cloudflare.com.
+
+The menu shows a green dot while it works and an orange one when it does not.
 
 ```sh
 wget -qO /tmp/cd.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/cloudflare-ddns.sh && sh /tmp/cd.sh
 ```
-Undo (puts GL's Dynamic DNS back):
+Undo (puts GL's Dynamic DNS back, and removes the tunnel, login rule and name from Cloudflare):
 ```sh
 sh /etc/cloudflare-ddns/cloudflare-ddns.sh uninstall
 ```
