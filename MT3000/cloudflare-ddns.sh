@@ -898,7 +898,7 @@ fetch_bin() {
             echo "error:Not enough space on the router. Free up about 55 MB first." >"$RUN/fetch"
             rmdir "$RUN/fetch.lock"; return 1
         fi
-        if wget -qO "$RUN/cloudflared.new" "$CF_URL" &&
+        if curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 15 -m 600 -o "$RUN/cloudflared.new" "$CF_URL" &&
             echo "$CF_SHA  $RUN/cloudflared.new" | sha256sum -c >/dev/null 2>&1 &&
             cp "$RUN/cloudflared.new" "$BIN.new" && chmod 755 "$BIN.new" && mv "$BIN.new" "$BIN"; then
             rm -f "$RUN/fetch"
