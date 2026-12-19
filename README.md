@@ -70,7 +70,7 @@ Run on the router. It removes them again after firmware upgrades, as long as "Ke
    sh /etc/remove-goodcloud/remove-goodcloud.sh uninstall
    ```
 
-Checked on GL-MT3000 4.11.4 firmware in an emulator. Based on [Thaad-QR/glinet-remove-goodcloud](https://github.com/Thaad-QR/glinet-remove-goodcloud).
+Checked on GL-MT3000 4.11.4 firmware in an emulator.
 
 ---
 ## GL-MT3000 (Beryl AX) add-ons
