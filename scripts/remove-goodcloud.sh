@@ -152,6 +152,7 @@ end_turn() {
 }
 
 boot() {
+    mkdir -p /tmp/addons-boot.q; : >/tmp/addons-boot.q/remove-goodcloud
     (
         for try in 1 2 3 4 5 6 7 8; do
             sleep 60
@@ -162,6 +163,7 @@ boot() {
             echo "\$out" | logger -t remove-goodcloud
             [ \$rc = 0 ] && break
         done
+        rm -f /tmp/addons-boot.q/remove-goodcloud
     ) >/dev/null 2>&1 </dev/null &
 }
 EOF

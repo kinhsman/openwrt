@@ -349,6 +349,7 @@ end
 ----------------------------------------------------------------------------
 local BOOTLOCK = os.getenv("ADDONS_BOOTLOCK") or "/tmp/addons-boot.lock"
 local PSCMD = os.getenv("ADDONS_PS") and ("cat " .. q(os.getenv("ADDONS_PS"))) or "ps w 2>/dev/null"
+local BOOTQ = os.getenv("ADDONS_BOOTQ") or "/tmp/addons-boot.q"
 local REAPPLY = RUN .. "/reapply.json"
 local REAPPLY_WINDOW = 1800
 
@@ -376,7 +377,9 @@ local function reapply(list)
         end
         if running then
             if not seen[id] then seen[id] = title changed = true end
-            state[id] = (held and owner ~= boot) and "waiting" or "working"
+            -- waiting = another add-on has its turn, or this one is queued and has not taken the lock yet
+            local queued = exists(BOOTQ .. "/" .. boot)
+            state[id] = (owner ~= boot and (held or queued)) and "waiting" or "working"
         elseif seen[id] then
             state[id] = "done"
         end

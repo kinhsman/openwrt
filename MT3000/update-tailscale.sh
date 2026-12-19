@@ -233,19 +233,35 @@ wait_turn() {
 end_turn() {
     [ "\$(cat /tmp/addons-boot.lock/who 2>/dev/null)" = update-tailscale ] && rm -rf /tmp/addons-boot.lock
 }
+# Switching Tailscale restarts it and copies 70 MB onto flash. Do it only when the
+# firmware has finished its own start-up work (no package work, low load), for up to 10 minutes.
+wait_quiet() {
+    n=0; q=0
+    while [ \$n -lt 60 ]; do
+        n=\$((n + 1))
+        l=\$(cut -d. -f1 /proc/loadavg)
+        u=\$(cut -d. -f1 /proc/uptime)
+        if [ -z "\$(ps | grep '[o]pkg ')" ] && [ "\${l:-9}" -lt 2 ] && [ "\${u:-0}" -gt 240 ]; then q=\$((q + 1)); else q=0; fi
+        [ \$q -ge 3 ] && return 0
+        sleep 10
+    done
+}
 
 boot() {
     /bin/sh $APP button 2>&1 | logger -t update-tailscale
     # A link means a firmware upgrade put the old Tailscale back.
     [ -L $BIN/tailscale ] || return 0
+    mkdir -p /tmp/addons-boot.q; : >/tmp/addons-boot.q/update-tailscale
     (
         for try in 1 2 3 4 5; do
             sleep 90
             wait_turn
+            wait_quiet
             /bin/sh $APP 2>&1 | logger -t update-tailscale
             end_turn
             [ -L $BIN/tailscale ] || break
         done
+        rm -f /tmp/addons-boot.q/update-tailscale
     ) >/dev/null 2>&1 </dev/null &
 }
 EOF
