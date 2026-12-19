@@ -152,7 +152,7 @@ end_turn() {
 
 boot() {
     (
-        for try in 1 2 3; do
+        for try in 1 2 3 4 5 6 7 8; do
             sleep 60
             wait_turn
             out="\$(/bin/sh $APP install 2>&1)"
