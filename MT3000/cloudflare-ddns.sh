@@ -305,6 +305,9 @@ local function include_rules(emails)
     return inc
 end
 
+-- how long the Cloudflare login lasts before it asks for the email code again
+local SESSIONS = { ["30m"] = true, ["1h"] = true, ["6h"] = true, ["12h"] = true, ["24h"] = true, ["168h"] = true, ["720h"] = true }
+
 local function start_fetch()
     if TEST then return end
     sh("sh -c 'sh " .. APP .. " fetch </dev/null >/dev/null 2>&1 &'")
@@ -423,7 +426,7 @@ local function remote_status()
     local st = read_json(STATE)
     local out = {
         enabled = r.enabled == true, zone_id = r.zone_id, zone = r.zone, name = r.name, fqdn = r.fqdn,
-        gate = r.gate ~= false, emails = r.emails or {}, auto = r.auto ~= false,
+        gate = r.gate ~= false, emails = r.emails or {}, auto = r.auto ~= false, session = r.session or "24h",
         error = st.remote_error,
     }
     if out.enabled then
@@ -623,6 +626,8 @@ function M.apply_remote(args)
     local emails, bad = parse_emails(args.emails)
     if not emails then return { error = bad .. " is not an email address." } end
     if gate and #emails == 0 then return { error = "Type the email that may log in." } end
+    local session = args.session or old.session or "24h"
+    if not SESSIONS[session] then return { error = "Pick how long the login lasts from the list." } end
 
     if args.token and args.token ~= "" then
         local t = clean_token(args.token)
@@ -649,7 +654,7 @@ function M.apply_remote(args)
     local acc, err = account_of(AUTH, args.zone_id)
     if not acc then return fail(err) end
     r.enabled, r.zone_id, r.zone, r.name, r.fqdn, r.account_id = true, args.zone_id, args.zone:lower(), short, fqdn, acc
-    r.gate, r.auto, r.emails = gate, auto, emails
+    r.gate, r.auto, r.emails, r.session = gate, auto, emails, session
 
     -- the tunnel
     local tid = r.tunnel_id
@@ -688,7 +693,7 @@ function M.apply_remote(args)
         local team = org.result.auth_domain
         local body = {
             name = "GL.iNet remote access " .. fqdn, domain = fqdn, type = "self_hosted",
-            session_duration = "24h", app_launcher_visible = false,
+            session_duration = session, app_launcher_visible = false,
             policies = { { name = "Allowed emails", decision = "allow", include = include_rules(emails), precedence = 1 } },
         }
         local app, e4
@@ -1010,6 +1015,8 @@ write_page() {
   "use strict";
   var TOKEN_URL = "https://dash.cloudflare.com/profile/api-tokens";
   var ZT_URL = "https://one.dash.cloudflare.com/";
+  var SESSIONS = [["30m", "30 minutes"], ["1h", "1 hour"], ["6h", "6 hours"], ["12h", "12 hours"],
+    ["24h", "24 hours"], ["168h", "7 days"], ["720h", "30 days"]];
   var SHOT_URL = "https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/images/cloudflare-token.png";
   var CSS = [
     ".cf-wrap{padding:20px 0}.cf-main{max-width:635px;color:var(--text-weak)}.cf-gap{margin-bottom:16px}",
@@ -1057,7 +1064,7 @@ write_page() {
       return {
         status: null, token: "", zones: [], busy: "", help: false, perm: null,
         d: { on: false, zone: "", name: "" },
-        r: { on: false, zone: "", name: "", gate: true, emails: "", auto: true }
+        r: { on: false, zone: "", name: "", gate: true, emails: "", auto: true, session: "24h" }
       };
     },
     computed: {
@@ -1082,7 +1089,7 @@ write_page() {
         var rs = s.remote || {};
         if (!rs.enabled) return r.on;
         return !r.on || !!rs.error || r.zone !== rs.zone_id || r.name.trim().toLowerCase() !== (rs.name || "") ||
-          r.gate !== rs.gate || r.auto !== rs.auto || r.emails.trim().toLowerCase() !== (rs.emails || []).join(", ");
+          r.gate !== rs.gate || r.auto !== rs.auto || r.session !== (rs.session || "24h") || r.emails.trim().toLowerCase() !== (rs.emails || []).join(", ");
       },
       canApply: function () {
         var s = this.status;
@@ -1108,7 +1115,7 @@ write_page() {
           var rs = s.remote || {};
           vm.d = { on: s.enabled, zone: s.zone_id || "", name: s.name || "" };
           vm.r = { on: rs.enabled, zone: rs.zone_id || "", name: rs.name || "", gate: rs.gate !== false,
-            emails: (rs.emails || []).join(", "), auto: rs.auto !== false };
+            emails: (rs.emails || []).join(", "), auto: rs.auto !== false, session: rs.session || "24h" };
           var zs = [];
           if (s.zone_id) zs.push({ id: s.zone_id, name: s.zone });
           if (rs.zone_id && rs.zone_id !== s.zone_id) zs.push({ id: rs.zone_id, name: rs.zone });
@@ -1157,7 +1164,7 @@ write_page() {
       remoteValues: function () {
         var r = this.r;
         return { enabled: r.on, token: this.token.trim(), zone_id: r.zone, zone: this.zoneName(r.zone), name: r.name.trim(),
-          gate: r.gate, emails: r.emails.trim(), auto: r.auto };
+          gate: r.gate, emails: r.emails.trim(), auto: r.auto, session: r.session };
       },
       apply: function () {
         var vm = this;
@@ -1337,6 +1344,11 @@ write_page() {
           prot.push(row("Allowed emails", [
             h("el-input", { attrs: { placeholder: "you@gmail.com" }, model: bind(vm.r, "emails") }),
             h("div", { class: "cf-sub" }, ["Only these emails get in. Separate several with commas. Cloudflare emails each a one-time code."])
+          ]));
+          prot.push(row("Stay logged in for", [
+            h("el-select", { attrs: { "popper-class": "main-select" }, model: bind(vm.r, "session") },
+              SESSIONS.map(function (o) { return h("el-option", { key: o[0], attrs: { label: o[1], value: o[0] } }); })),
+            h("div", { class: "cf-sub" }, ["After this, Cloudflare asks for the email code again."])
           ]));
           prot.push(row("Skip the router password", [h("gl-switch", { attrs: { size: "small" }, model: bind(vm.r, "auto") })], "cf-inline"));
         }
