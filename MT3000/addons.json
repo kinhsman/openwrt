@@ -7,7 +7,8 @@
     "script": "cloudflare-integration.sh",
     "app": "/etc/cloudflare/cloudflare-integration.sh",
     "open": "cloudflareddns",
-    "confirm_off": "This turns off Dynamic DNS and Remote access, and removes the tunnel, the login rule and the name from Cloudflare. If you are using this page through Cloudflare, you will lose access. Continue?"
+    "confirm_off": "This turns off Dynamic DNS and Remote access, and removes the tunnel, the login rule and the name from Cloudflare. If you are using this page through Cloudflare, you will lose access. Continue?",
+    "icon": "cloudflare"
   },
   {
     "id": "web-terminal",
@@ -16,7 +17,8 @@
     "where": "System > Terminal",
     "script": "web-terminal.sh",
     "app": "/etc/web-terminal/web-terminal.sh",
-    "open": "webterminal"
+    "open": "webterminal",
+    "icon": "terminal"
   },
   {
     "id": "live-traffic",
@@ -25,7 +27,8 @@
     "where": "Internet page",
     "script": "live-traffic.sh",
     "app": "/etc/live-traffic/live-traffic.sh",
-    "open": "internet"
+    "open": "internet",
+    "icon": "pulse"
   },
   {
     "id": "network-history",
@@ -34,7 +37,8 @@
     "where": "Network Quality page",
     "script": "network-history.sh",
     "app": "/etc/network-history/network-history.sh",
-    "open": "network-quality"
+    "open": "network-quality",
+    "icon": "chart"
   },
   {
     "id": "speedtest-wan",
@@ -43,7 +47,8 @@
     "where": "Internet page",
     "script": "speedtest-wan.sh",
     "app": "/etc/speedtest-wan/speedtest-wan.sh",
-    "open": "internet"
+    "open": "internet",
+    "icon": "speedtest"
   },
   {
     "id": "adguard-sync",
@@ -52,7 +57,8 @@
     "where": "AdGuard Home page",
     "script": "adguard-sync.sh",
     "app": "/etc/adguard-sync/adguard-sync.sh",
-    "open": "adguardhome"
+    "open": "adguardhome",
+    "icon": "adguard"
   },
   {
     "id": "custom-mac",
@@ -61,7 +67,8 @@
     "where": "Network > Ethernet Port",
     "script": "custom-mac.sh",
     "app": "/etc/custom-mac/custom-mac.sh",
-    "open": "ethernet-port"
+    "open": "ethernet-port",
+    "icon": "chip"
   },
   {
     "id": "system-theme",
@@ -69,7 +76,8 @@
     "desc": "The admin panel follows light or dark mode of your phone or computer.",
     "where": "Admin panel theme",
     "script": "system-theme.sh",
-    "app": "/etc/system-theme/system-theme.sh"
+    "app": "/etc/system-theme/system-theme.sh",
+    "icon": "theme"
   },
   {
     "id": "trim-features",
@@ -116,7 +124,8 @@
         "id": "storage",
         "label": "Network Storage (hide from menu)"
       }
-    ]
+    ],
+    "icon": "scissors"
   },
   {
     "id": "update-tailscale",
@@ -127,7 +136,8 @@
     "app": "/etc/update-tailscale/update-tailscale.sh",
     "install": "button",
     "confirm_off": "This puts back the firmware's Tailscale and restarts it. If you are connected through Tailscale, you will drop for a moment. Continue?",
-    "open": "tailscaleview"
+    "open": "tailscaleview",
+    "icon": "tailscale"
   },
   {
     "id": "addons",
@@ -136,6 +146,7 @@
     "where": "Applications > Add-ons",
     "script": "addons.sh",
     "app": "/etc/glinet-addons/addons.sh",
-    "core": true
+    "core": true,
+    "icon": "grid"
   }
 ]

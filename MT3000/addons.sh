@@ -128,6 +128,7 @@ local function clean(it)
         desc = str(it.desc, 300) or "", where = str(it.where, 120) or "",
         confirm_on = str(it.confirm_on, 500), confirm_off = str(it.confirm_off, 500),
         options = options, options_title = str(it.options_title, 120),
+        icon = (str(it.icon, 30) or ""):match("^[%w%-]+$"),
         option_on = str(it.option_on, 500), option_off = str(it.option_off, 500),
     }
 end
@@ -355,7 +356,7 @@ function M.get_status()
         local update = installed and ((st.items or {})[it.id] or {}).update == true
         if update then updates = updates + 1 end
         items[#items + 1] = {
-            id = it.id, title = it.title, desc = it.desc, where = it.where, open = it.open, core = it.core,
+            id = it.id, title = it.title, desc = it.desc, where = it.where, open = it.open, core = it.core, icon = it.icon,
             installed = installed, update = update, confirm_on = it.confirm_on, confirm_off = it.confirm_off,
             options = installed and picks(it) or nil, options_title = it.options_title,
             option_on = it.option_on, option_off = it.option_off,
@@ -454,6 +455,9 @@ write_page() {
     ".ao-btns{display:flex;gap:14px;align-items:center}",
     ".ao-list{list-style:none;margin:0;padding:0}",
     ".ao-list>li:first-child{border-top:0}",
+    ".ao-left{display:flex;gap:12px;align-items:flex-start;flex:1 1 0;min-width:0}",
+    ".ao-ico{flex:none;width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:rgba(82,114,247,.14);color:#5272f7}",
+    ".ao-brand{background:#fff}",
     ".ao-opts{flex-basis:100%;margin-top:4px;padding:8px 12px;border-radius:4px;background:rgba(127,127,127,.08)}",
     ".ao-optt{font-size:12px;margin-bottom:4px;opacity:.8}",
     ".ao-opt{display:flex;justify-content:space-between;align-items:center;padding:6px 0;color:var(--text-main)}",
@@ -467,6 +471,34 @@ write_page() {
     ".ao-fixed{font-size:12px;white-space:nowrap}",
     "@media(max-width:600px){.ao-list>li{align-items:flex-start}.ao-act{flex-direction:column;align-items:flex-end;gap:8px}}"
   ].join("");
+
+  // Brand logos are from the Simple Icons collection (simpleicons.org); each is the product's own mark.
+  var BRAND = {
+    tailscale: { c: "#000000", d: "M24 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-9 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm0-9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm6-6a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 24a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm18 .5a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm9-9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-3 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM3 5.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" },
+    adguard: { c: "#68BC71", d: "M12 0C8.249 0 3.725.861 0 2.755 0 6.845-.051 17.037 12 24 24.051 17.037 24 6.845 24 2.755 20.275.861 15.751 0 12 0zm-.106 15.429L6.857 9.612c.331-.239 1.75-1.143 2.794.042l2.187 2.588c.009-.001 5.801-5.948 5.815-5.938.246-.22.694-.503 1.204-.101l-6.963 9.226z" },
+    cloudflare: { c: "#F38020", d: "M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727" },
+    speedtest: { c: "#141526", d: "M11.628 16.186l-2.047-2.14 6.791-5.953 1.21 1.302zm8.837 6.047c2.14-2.14 3.535-5.117 3.535-8.466 0-6.604-5.395-12-12-12s-12 5.396-12 12c0 3.35 1.302 6.326 3.535 8.466l1.674-1.675c-1.767-1.767-2.79-4.093-2.79-6.79A9.568 9.568 0 0 1 12 4.185a9.568 9.568 0 0 1 9.581 9.581c0 2.605-1.116 5.024-2.79 6.791Z" }
+  };
+  var LINE = {
+    terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+    pulse: '<polyline points="3 12 7 12 10 4 14 20 17 12 21 12"/>',
+    chart: '<path d="M3 3v18h18"/><polyline points="7 15 11 10 14 13 20 6"/>',
+    chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+    theme: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+    scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'
+  };
+  function icon(h, name) {
+    var b = BRAND[name];
+    if (b) return h("span", { class: "ao-ico ao-brand" }, [h("svg", {
+      attrs: { viewBox: "0 0 24 24", width: 22, height: 22 },
+      domProps: { innerHTML: '<path fill="' + b.c + '" d="' + b.d + '"/>' }
+    })]);
+    return h("span", { class: "ao-ico" }, [h("svg", {
+      attrs: { viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" },
+      domProps: { innerHTML: LINE[name] || LINE.grid }
+    })]);
+  }
 
   function rpc(method, args) {
     return window.$rpcRequest("call", ["sid", "glinet_addons", method, args || {}]);
@@ -610,10 +642,13 @@ write_page() {
           })));
         }
         return h("li", { key: it.id }, [
-          h("div", [
-            h("div", title),
-            h("div", { class: "ao-desc" }, [it.desc]),
-            it.where ? h("div", { class: "ao-where" }, ["Where: " + it.where]) : null
+          h("div", { class: "ao-left" }, [
+            icon(h, it.icon),
+            h("div", [
+              h("div", title),
+              h("div", { class: "ao-desc" }, [it.desc]),
+              it.where ? h("div", { class: "ao-where" }, ["Where: " + it.where]) : null
+            ])
           ]),
           h("div", { class: "ao-act" }, act),
           opts
