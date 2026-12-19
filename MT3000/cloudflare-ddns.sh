@@ -441,6 +441,66 @@ function M.get_status()
     }
 end
 
+-- Which permissions the token lacks, per feature. Each test is a call that cannot
+-- change anything: a read, or an edit aimed at something that does not exist.
+-- A refusal for authority means the permission is missing; any other answer
+-- (not found, bad input) means Cloudflare let us try.
+local NOWHERE = string.rep("0", 32)
+local NOUUID = "00000000-0000-0000-0000-000000000000"
+
+local function allowed(auth, method, path, body, need)
+    local r, err, code = api(auth, method, path, body, need)
+    if r then return true end
+    if code == 9109 or code == 10000 or code == 9106 or code == 10001 then return false end
+    if code == 1000 or code == 6003 or code == 6111 then return nil, err end
+    if err and err:find("Could not reach", 1, true) then return nil, err end
+    return true
+end
+
+function M.check_token(args)
+    local auth, problem = pick_auth(args.token)
+    if not auth then return { error = problem } end
+    local function done(out)
+        os.remove(AUTH .. ".try")
+        return out
+    end
+    local zone_id = is_id(args.zone_id) and args.zone_id or nil
+    local ok, err = allowed(auth, "GET", "/zones?per_page=1", nil, NEED_ZONES)
+    if ok == nil then return done({ error = err }) end
+    local lacks = {}
+    local function need(text) lacks[text] = true end
+    if not ok then need(NEED_ZONES) end
+    local acc
+    if ok then
+        local list = api(auth, "GET", "/zones?per_page=1", nil, NEED_ZONES)
+        if not zone_id and list and type(list.result) == "table" and list.result[1] then zone_id = list.result[1].id end
+        if zone_id then acc = account_of(auth, zone_id) end
+        if not zone_id then return done({ error = "This token sees no domains. Include your domain in the token's Zone Resources." }) end
+        if not allowed(auth, "PATCH", "/zones/" .. zone_id .. "/dns_records/" .. NOWHERE, {}, NEED_DNS) then need(NEED_DNS) end
+    end
+    local out = { ddns = { missing = {} }, remote = { missing = {} } }
+    local acct = {}
+    if acc then
+        if not allowed(auth, "DELETE", "/accounts/" .. acc .. "/cfd_tunnel/" .. NOUUID, nil, NEED_TUNNEL) then acct[NEED_TUNNEL] = true end
+        if not allowed(auth, "PUT", "/accounts/" .. acc .. "/access/apps/" .. NOUUID,
+            { name = "check", domain = "check.invalid", type = "self_hosted" }, NEED_ACCESS) then acct[NEED_ACCESS] = true end
+        if args.gate ~= false and not allowed(auth, "GET", "/accounts/" .. acc .. "/access/organizations", nil, NEED_ORG) then
+            acct[NEED_ORG] = true
+        end
+    end
+    local order = { NEED_ZONES, NEED_DNS, NEED_TUNNEL, NEED_ACCESS, NEED_ORG }
+    for _, text in ipairs(order) do
+        if lacks[text] then
+            out.ddns.missing[#out.ddns.missing + 1] = text
+            out.remote.missing[#out.remote.missing + 1] = text
+        elseif acct[text] then
+            out.remote.missing[#out.remote.missing + 1] = text
+        end
+    end
+    -- Dynamic DNS only needs the two zone permissions
+    return done(out)
+end
+
 function M.get_zones(args)
     local auth, problem = pick_auth(args and args.token)
     if not auth then return { error = problem } end
@@ -922,6 +982,7 @@ write_page() {
   "use strict";
   var TOKEN_URL = "https://dash.cloudflare.com/profile/api-tokens";
   var ZT_URL = "https://one.dash.cloudflare.com/";
+  var SHOT_URL = "https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/images/cloudflare-token.png";
   var CSS = [
     ".cf-wrap{padding:20px 0}.cf-main{max-width:635px;color:var(--text-weak)}.cf-gap{margin-bottom:16px}",
     ".cf-note{padding:12px 15px;border-radius:4px;margin:10px 0;line-height:1.5;background:rgba(82,114,247,.09)}",
@@ -944,6 +1005,8 @@ write_page() {
     ".cf-badge{font-size:11px;font-weight:600;padding:1px 8px;border-radius:4px;background:rgba(0,200,180,.12);color:#00a896}",
     ".cf-help{margin:8px 0 0;padding:10px 12px 10px 32px;text-align:left;line-height:1.6;border-radius:4px;background:var(--background-subtitle);list-style:decimal}",
     ".cf-help li{list-style:decimal;padding:3px 0}.cf-help a{color:#5272f7}.cf-help b{font-weight:700}",
+    ".cf-help ul{margin:2px 0 4px;padding-left:18px;list-style:disc}.cf-help ul li{list-style:disc;padding:1px 0}",
+    ".cf-shot{display:block;max-width:100%;margin:8px 0 2px;border-radius:6px;border:1px solid var(--divider)}",
     ".cf-btns{display:flex;justify-content:center;padding-top:4px}.cf-btns .btn-item{min-width:124px}",
     "@media(max-width:600px){.cf-list>li{flex-direction:column;align-items:stretch;gap:4px}",
     ".cf-list>li.cf-inline{flex-direction:row;align-items:center}.cf-label{line-height:24px}",
@@ -964,7 +1027,7 @@ write_page() {
     name: "cloudflareddns",
     data: function () {
       return {
-        status: null, token: "", zones: [], busy: "", help: false,
+        status: null, token: "", zones: [], busy: "", help: false, perm: null,
         d: { on: false, zone: "", name: "" },
         r: { on: false, zone: "", name: "", gate: true, emails: "", auto: true }
       };
@@ -1023,9 +1086,20 @@ write_page() {
           if (rs.zone_id && rs.zone_id !== s.zone_id) zs.push({ id: rs.zone_id, name: rs.zone });
           vm.zones = zs;
           vm.help = !s.has_token;
+          if (s.has_token && (s.enabled || rs.enabled)) vm.checkPerms();
         });
       },
       fail: function (text) { this.busy = ""; this.$message.error(text); },
+      checkPerms: function () {
+        var vm = this;
+        return rpc("check_token", { token: vm.token.trim(), zone_id: vm.r.on ? vm.r.zone : vm.d.zone, gate: vm.r.gate }).then(function (c) {
+          vm.perm = c.error ? null : c;
+          return c;
+        }).catch(function () { vm.perm = null; return {}; });
+      },
+      missingText: function (list) {
+        return "The token is missing: " + list.join("; ") + ". Open the token in Cloudflare, add it, then press Update token.";
+      },
       loadZones: function () {
         var vm = this;
         vm.busy = "zones";
@@ -1038,6 +1112,7 @@ write_page() {
               f.zone = r.zones.length === 1 ? r.zones[0].id : "";
           });
           vm.$message.success("Found " + r.zones.length + (r.zones.length === 1 ? " domain" : " domains"));
+          vm.checkPerms();
         }).catch(function () { vm.busy = ""; });
       },
       ask: function (text, button, then) {
@@ -1059,7 +1134,13 @@ write_page() {
       apply: function () {
         var vm = this;
         vm.busy = "apply";
-        vm.stepDdns(function () { vm.stepRemote(function () { vm.finish(); }); });
+        vm.checkPerms().then(function (c) {
+          var lack = (vm.r.on && c.remote ? c.remote.missing : []).concat(vm.d.on && c.ddns ? c.ddns.missing : []);
+          lack = lack.filter(function (t, i) { return lack.indexOf(t) === i; });
+          if (c.error) return vm.fail(c.error);
+          if (lack.length) return vm.fail(vm.missingText(lack));
+          vm.stepDdns(function () { vm.stepRemote(function () { vm.finish(); }); });
+        });
       },
       stepDdns: function (next) {
         var vm = this;
@@ -1096,6 +1177,7 @@ write_page() {
         vm.busy = "";
         vm.token = "";
         vm.help = false;
+        vm.perm = null;
         vm.refresh(true).then(function () { vm.$message.success("Saved"); });
       },
       forget: function () {
@@ -1160,20 +1242,24 @@ write_page() {
         tokenArea.push(h("ol", { class: "cf-help" }, [
           h("li", ["Open ", h("a", { attrs: { href: TOKEN_URL, target: "_blank", rel: "noopener noreferrer" } }, ["Cloudflare API tokens"]), " and sign in."]),
           h("li", ["Press ", b("Create Token"), ", then ", b("Create Custom Token"), "."]),
-          h("li", ["Add these permissions. Dynamic DNS needs only the last two."]),
-          h("li", [b("Account, Cloudflare Tunnel, Edit")]),
-          h("li", [b("Account, Access: Apps and Policies, Edit")]),
-          h("li", [b("Account, Access: Organizations, Identity Providers, and Groups, Read")]),
-          h("li", [b("Zone, DNS, Edit")]),
-          h("li", [b("Zone, Zone, Read")]),
+          h("li", ["Add the permissions for what you want to turn on:",
+            h("ul", [
+              h("li", [b("Dynamic DNS"), ": Zone, Zone, Read and Zone, DNS, Edit"]),
+              h("li", [b("Remote access"), ": the two above, plus:"]),
+              h("li", ["Account, Cloudflare Tunnel, Edit"]),
+              h("li", ["Account, Access: Apps and Policies, Edit"]),
+              h("li", ["Account, Access: Organizations, Identity Providers, and Groups, Read (for the Cloudflare login)"])
+            ])]),
           h("li", ["Under ", b("Account Resources"), " and ", b("Zone Resources"), ", include your account and your domains."]),
-          h("li", [b("Continue to summary"), ", then ", b("Create Token"), ". Copy it and paste it above. Cloudflare shows it only once."])
+          h("li", [b("Continue to summary"), ", then ", b("Create Token"), ". Copy it and paste it above. Cloudflare shows it only once."]),
+          h("li", ["Both features together look like this:", h("img", { class: "cf-shot", attrs: { src: SHOT_URL, alt: "Token permissions" } })])
         ]));
       var tokenCard = card([h("ul", { class: "cf-list" }, [row("API token", tokenArea)])]);
 
       // dynamic dns
       var ddnsBody = [head("Dynamic DNS", "Keeps a name pointed at this router's address", vm.d)];
       if (vm.d.on) {
+        if (vm.perm && vm.perm.ddns && vm.perm.ddns.missing.length) ddnsBody.push(note("cf-warn", vm.missingText(vm.perm.ddns.missing)));
         if (s.enabled && s.error) ddnsBody.push(note("cf-warn", s.error));
         else if (s.enabled && s.ip)
           ddnsBody.push(note("cf-ok", s.fqdn + " points to " + s.ip + " (checked " +
@@ -1192,6 +1278,7 @@ write_page() {
       // remote access
       var remBody = [head("Remote access", "Open this admin page from anywhere", vm.r)];
       if (vm.r.on) {
+        if (vm.perm && vm.perm.remote && vm.perm.remote.missing.length) remBody.push(note("cf-warn", vm.missingText(vm.perm.remote.missing)));
         if (!vm.r.gate)
           remBody.push(note("cf-danger", "Not protected. Anyone on the internet can reach your router's login page. Turn on Cloudflare login first."));
         else if (rs.enabled && rs.gate_ok === false)

@@ -19,7 +19,19 @@ Removes GL's Dynamic DNS and puts one page at Applications > Cloudflare Integrat
 
 **Protect it (do this).** Without it, anyone on the internet can open your router's login page. Keep "Cloudflare login first" on and list the emails that may log in. Cloudflare then asks for a one-time code sent to that email before the router page even loads. With "Skip the router password" on, you are signed in to the router straight after that. So only list emails you trust: whoever passes the Cloudflare login becomes full admin. To check it, open the address in a private window. You should see the Cloudflare login, not the router. The page shows a red banner when this is off.
 
-The token needs: Account Cloudflare Tunnel Edit, Account Access Apps and Policies Edit, Account Access Organizations Read, Zone DNS Edit, Zone Zone Read. Dynamic DNS alone needs only the last two. Remote access with the login needs a free Cloudflare Zero Trust team, which you make once at one.dash.cloudflare.com.
+**The token.** Make it at Cloudflare under My Profile > API Tokens > Create Custom Token. Give it the permissions for what you turn on:
+
+| Feature | Permissions |
+| --- | --- |
+| Dynamic DNS | Zone, Zone, Read and Zone, DNS, Edit |
+| Remote access | the two above, plus Account, Cloudflare Tunnel, Edit and Account, Access: Apps and Policies, Edit |
+| Remote access with the Cloudflare login | also Account, Access: Organizations, Identity Providers, and Groups, Read |
+
+Include your account and your domains under Resources. A token with every permission looks like this:
+
+![Token permissions](images/cloudflare-token.png)
+
+The page checks the token for you. If something is missing it says exactly which permission to add. Remote access with the login also needs a free Cloudflare Zero Trust team, which you make once at one.dash.cloudflare.com.
 
 The menu shows a green dot while it works and an orange one when it does not.
 
