@@ -403,25 +403,25 @@ write_page() {
 (function () {
   "use strict";
   var CSS = [
-    ".ad-wrap{padding:20px 0}.ad-main{max-width:760px;color:var(--text-weak)}.ad-gap{margin-bottom:16px}",
-    ".ad-note{padding:12px 15px;border-radius:4px;margin:10px 15px;line-height:1.5;background:rgba(82,114,247,.09)}",
-    ".ad-ok{background:rgba(0,200,180,.1);color:#00a896}",
-    ".ad-warn{background:rgba(245,166,35,.13);color:#b87408}",
-    ".ad-bad{background:rgba(224,52,52,.12);color:#d12b2b}",
-    ".ad-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 15px}",
-    ".ad-head{font-size:16px;font-weight:600;color:var(--text-main)}.ad-sub{font-size:12px;margin-top:2px}",
-    ".ad-btns{display:flex;gap:14px;align-items:center}",
-    ".ad-list{list-style:none;margin:0;padding:0}",
-    ".ad-list>li:first-child{border-top:0}",
-    ".ad-list>li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 15px;border-top:1px solid var(--divider)}",
-    ".ad-name{font-weight:600;color:var(--text-main)}.ad-desc{margin-top:2px;line-height:1.4}",
-    ".ad-where{font-size:12px;margin-top:2px;opacity:.8}",
-    ".ad-badge{margin-left:8px;font-size:11px;font-weight:600;padding:1px 8px;border-radius:4px;background:rgba(245,166,35,.15);color:#b87408}",
-    ".ad-act{display:flex;align-items:center;gap:14px;flex:none}",
-    ".ad-link{color:#5272f7;cursor:pointer;font-size:13px;white-space:nowrap}",
-    ".ad-link.ad-off{opacity:.45;pointer-events:none}",
-    ".ad-fixed{font-size:12px;white-space:nowrap}",
-    "@media(max-width:600px){.ad-list>li{align-items:flex-start}.ad-act{flex-direction:column;align-items:flex-end;gap:8px}}"
+    ".ao-wrap{padding:20px 0}.ao-main{max-width:760px;color:var(--text-weak)}.ao-gap{margin-bottom:16px}",
+    ".ao-note{padding:12px 15px;border-radius:4px;margin:10px 15px;line-height:1.5;background:rgba(82,114,247,.09)}",
+    ".ao-ok{background:rgba(0,200,180,.1);color:#00a896}",
+    ".ao-warn{background:rgba(245,166,35,.13);color:#b87408}",
+    ".ao-bad{background:rgba(224,52,52,.12);color:#d12b2b}",
+    ".ao-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 15px}",
+    ".ao-head{font-size:16px;font-weight:600;color:var(--text-main)}.ao-sub{font-size:12px;margin-top:2px}",
+    ".ao-btns{display:flex;gap:14px;align-items:center}",
+    ".ao-list{list-style:none;margin:0;padding:0}",
+    ".ao-list>li:first-child{border-top:0}",
+    ".ao-list>li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 15px;border-top:1px solid var(--divider)}",
+    ".ao-name{font-weight:600;color:var(--text-main)}.ao-desc{margin-top:2px;line-height:1.4}",
+    ".ao-where{font-size:12px;margin-top:2px;opacity:.8}",
+    ".ao-badge{margin-left:8px;font-size:11px;font-weight:600;padding:1px 8px;border-radius:4px;background:rgba(245,166,35,.15);color:#b87408}",
+    ".ao-act{display:flex;align-items:center;gap:14px;flex:none}",
+    ".ao-link{color:#5272f7;cursor:pointer;font-size:13px;white-space:nowrap}",
+    ".ao-link.ao-off{opacity:.45;pointer-events:none}",
+    ".ao-fixed{font-size:12px;white-space:nowrap}",
+    "@media(max-width:600px){.ao-list>li{align-items:flex-start}.ao-act{flex-direction:column;align-items:flex-end;gap:8px}}"
   ].join("");
 
   function rpc(method, args) {
@@ -490,25 +490,25 @@ write_page() {
     },
     render: function (h) {
       var vm = this, s = this.s;
-      function note(cls, text) { return h("div", { class: "ad-note " + cls }, [text]); }
+      function note(cls, text) { return h("div", { class: "ao-note " + cls }, [text]); }
       function card(children) {
-        return h("div", { class: "ad-gap" }, [h("gl-card", [h("div", { class: "ad-main" }, children)])]);
+        return h("div", { class: "ao-gap" }, [h("gl-card", [h("div", { class: "ao-main" }, children)])]);
       }
       var out = [h("style", [CSS]), h("gl-title", { attrs: { title: "Add-ons" } })];
       if (!s) {
         out.push(card([note("", "Loading...")]));
-        return h("div", { staticClass: "ad-wrap" }, out);
+        return h("div", { staticClass: "ao-wrap" }, out);
       }
 
       var job = s.job;
-      var top = [h("div", { class: "ad-top" }, [
+      var top = [h("div", { class: "ao-top" }, [
         h("div", [
-          h("div", { class: "ad-head" }, ["Updates"]),
-          h("div", { class: "ad-sub" }, [s.scanning ? "Checking GitHub..." :
+          h("div", { class: "ao-head" }, ["Updates"]),
+          h("div", { class: "ao-sub" }, [s.scanning ? "Checking GitHub..." :
             (s.checked_ago === undefined || s.checked_ago === null ? "Not checked yet" : "Last checked " + ago(s.checked_ago))])
         ]),
-        h("div", { class: "ad-btns" }, [
-          h("span", { class: "ad-link" + (vm.busy || s.scanning ? " ad-off" : ""), on: { click: vm.check } }, ["Check now"]),
+        h("div", { class: "ao-btns" }, [
+          h("span", { class: "ao-link" + (vm.busy || s.scanning ? " ao-off" : ""), on: { click: vm.check } }, ["Check now"]),
           h("gl-button", {
             staticStyle: { margin: "0" },
             attrs: { type: "primary", size: "small", disabled: vm.busy || !s.updates },
@@ -517,21 +517,21 @@ write_page() {
         ])
       ])];
       if (vm.busy) top.push(note("", (job.label || "Working...") + (job.total > 1 ? " (" + job.step + " of " + job.total + ")" : "")));
-      else if (job && job.state === "ok" && job.age < 180) top.push(note("ad-ok", job.message));
-      else if (job && job.state === "error" && job.age < 600) top.push(note("ad-bad", job.message));
-      if (!vm.busy && s.error) top.push(note("ad-warn", s.error));
-      if (!vm.busy && s.updates) top.push(note("ad-warn", s.updates === 1 ? "1 update is available." : s.updates + " updates are available."));
+      else if (job && job.state === "ok" && job.age < 180) top.push(note("ao-ok", job.message));
+      else if (job && job.state === "error" && job.age < 600) top.push(note("ao-bad", job.message));
+      if (!vm.busy && s.error) top.push(note("ao-warn", s.error));
+      if (!vm.busy && s.updates) top.push(note("ao-warn", s.updates === 1 ? "1 update is available." : s.updates + " updates are available."));
       out.push(card(top));
 
       var rows = s.items.map(function (it) {
-        var title = [h("span", { class: "ad-name" }, [it.title])];
-        if (it.update) title.push(h("span", { class: "ad-badge" }, ["Update available"]));
+        var title = [h("span", { class: "ao-name" }, [it.title])];
+        if (it.update) title.push(h("span", { class: "ao-badge" }, ["Update available"]));
         var act = [];
         if (it.installed && it.open)
-          act.push(h("span", { class: "ad-link" + (vm.busy ? " ad-off" : ""), on: { click: function () { vm.open(it); } } }, ["Open"]));
+          act.push(h("span", { class: "ao-link" + (vm.busy ? " ao-off" : ""), on: { click: function () { vm.open(it); } } }, ["Open"]));
         if (it.installed && it.update)
-          act.push(h("span", { class: "ad-link" + (vm.busy ? " ad-off" : ""), on: { click: function () { if (!vm.busy) vm.act(it.id, "update"); } } }, ["Update"]));
-        if (it.core) act.push(h("span", { class: "ad-fixed" }, ["Always on"]));
+          act.push(h("span", { class: "ao-link" + (vm.busy ? " ao-off" : ""), on: { click: function () { if (!vm.busy) vm.act(it.id, "update"); } } }, ["Update"]));
+        if (it.core) act.push(h("span", { class: "ao-fixed" }, ["Always on"]));
         else act.push(h("gl-switch", {
           attrs: { size: "small", disabled: vm.busy },
           model: { value: it.installed, callback: function (on) { vm.toggle(it, on); } }
@@ -539,14 +539,14 @@ write_page() {
         return h("li", { key: it.id }, [
           h("div", [
             h("div", title),
-            h("div", { class: "ad-desc" }, [it.desc]),
-            it.where ? h("div", { class: "ad-where" }, ["Where: " + it.where]) : null
+            h("div", { class: "ao-desc" }, [it.desc]),
+            it.where ? h("div", { class: "ao-where" }, ["Where: " + it.where]) : null
           ]),
-          h("div", { class: "ad-act" }, act)
+          h("div", { class: "ao-act" }, act)
         ]);
       });
-      out.push(card([h("ul", { class: "ad-list" }, rows)]));
-      return h("div", { staticClass: "ad-wrap" }, out);
+      out.push(card([h("ul", { class: "ao-list" }, rows)]));
+      return h("div", { staticClass: "ao-wrap" }, out);
     }
   };
 })()
