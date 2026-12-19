@@ -221,5 +221,3 @@ Undo (puts them back from the firmware's own copy, then reboot):
 ```sh
 sh /etc/remove-goodcloud/remove-goodcloud.sh uninstall
 ```
-
-Based on [Thaad-QR/glinet-remove-goodcloud](https://github.com/Thaad-QR/glinet-remove-goodcloud).
