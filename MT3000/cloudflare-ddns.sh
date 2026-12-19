@@ -1316,7 +1316,10 @@ write_page() {
           remBody.push(h("div", { class: "cf-note cf-warn" }, [rs.error + " ",
             ztHint ? h("a", { attrs: { href: ZT_URL, target: "_blank", rel: "noopener noreferrer" }, style: { color: "#5272f7" } }, ["Open Zero Trust"]) : null]));
         } else if (rs.enabled && rs.fetching) remBody.push(note("", "Downloading Cloudflare's tunnel program (36 MB). This takes a minute."));
-        else if (rs.enabled && rs.ready) remBody.push(note(vm.r.gate ? "cf-ok" : "cf-warn", "Ready. https://" + rs.fqdn + " is live" + (rs.gate ? " and behind your Cloudflare login." : ".")));
+        else if (rs.enabled && rs.ready) remBody.push(h("div", { class: "cf-note " + (vm.r.gate ? "cf-ok" : "cf-warn") }, [
+          "Ready. ",
+          h("a", { attrs: { href: "https://" + rs.fqdn, target: "_blank", rel: "noopener noreferrer" }, style: { color: "inherit", textDecoration: "underline", fontWeight: "600" } }, ["https://" + rs.fqdn]),
+          " is live" + (rs.gate ? " and behind your Cloudflare login." : ".")]));
         else if (rs.enabled && rs.connected && !rs.dns) remBody.push(note("", "Connected. Waiting for " + rs.fqdn + " to spread across the internet. This usually takes under a minute. This turns green when the link is ready."));
         else if (rs.enabled && rs.connected) remBody.push(note("", "Connected. Checking that the Cloudflare login answers..."));
         else if (rs.enabled) remBody.push(note("cf-warn", "Not connected yet."));
@@ -1366,6 +1369,19 @@ local function swap(old, new)
     if not a or s:find(old, b + 1, true) then os.exit(1) end
     s = s:sub(1, a - 1) .. new .. s:sub(b + 1)
 end
+-- the same text in two places (top bar and side menu); an unknown firmware is left alone
+local function swap_all(old, new)
+    local out, i, n = {}, 1, 0
+    while true do
+        local a, b = s:find(old, i, true)
+        if not a then break end
+        out[#out + 1] = s:sub(i, a - 1) .. new
+        i, n = b + 1, n + 1
+    end
+    if n == 0 then return end
+    out[#out + 1] = s:sub(i)
+    s = table.concat(out)
+end
 local watch = [==[mixins:[{data:function(){return{cfDot:null}},created:function(){this.cfPoll()},]==]
     .. [==[beforeDestroy:function(){this.cfGone=!0,clearTimeout(this.cfTimer)},methods:{cfPoll:function(){]==]
     .. [==[var v=this,next=function(){v.cfGone||(v.cfTimer=setTimeout(v.cfPoll,15000))};]==]
@@ -1373,6 +1389,12 @@ local watch = [==[mixins:[{data:function(){return{cfDot:null}},created:function(
     .. [==[v.cfDot=r.dot==="ok"?"is-active":r.dot==="warn"?"is-connecting":null,next()}).catch(next)}}}],]==]
 swap([==[name:"aside-nav",]==], [==[name:"aside-nav",]==] .. watch)
 swap([==[...E(c),]==], [==[...E(c),cloudflareddns:this.cfDot,]==])
+-- Logout: when this page was opened through Cloudflare, log out of Cloudflare too,
+-- or the next refresh signs you straight back in.
+swap_all([==[handleLogout(){r.logout().then((t=>{this.$router.push({name:"login"})}))}]==],
+    [==[handleLogout(){r.logout().then((t=>{const go=()=>this.$router.push({name:"login"});]==]
+    .. [==[fetch("/cdn-cgi/access/get-identity",{credentials:"same-origin"}).then((e=>e.json())).then((e=>{]==]
+    .. [==[e&&e.email?window.location.href="/cdn-cgi/access/logout":go()})).catch(go)}))}]==])
 assert(io.open(arg[2], "wb")):write(s)
 LUA
 }
