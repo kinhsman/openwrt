@@ -318,16 +318,20 @@ local function tunnel_ctl(action)
     sh(TUNNEL .. " " .. action)
 end
 
--- turn the tunnel on: the program must be there, else fetch it (it starts the tunnel when done)
+-- Turn the tunnel on. The program must be there, else fetch it (it starts the tunnel when done).
+-- A restart cuts every connection through the tunnel, including the page the user is
+-- looking at, so it waits a few seconds to let the answer out first. It is only asked
+-- for when the tunnel itself changed.
 local function tunnel_up(restart)
     if TEST then return end
     if not exists(TTOKEN) then return end
-    if exists(BIN) then
-        tunnel_ctl("enable")
-        tunnel_ctl(restart and "restart" or "start")
-    else
-        tunnel_ctl("enable")
+    tunnel_ctl("enable")
+    if not exists(BIN) then
         start_fetch()
+    elseif restart then
+        sh("sh -c '(sleep 4; " .. TUNNEL .. " restart) </dev/null >/dev/null 2>&1 &'")
+    else
+        tunnel_ctl("start")   -- does nothing when it is already running
     end
 end
 
@@ -657,6 +661,7 @@ function M.apply_remote(args)
     r.gate, r.auto, r.emails, r.session = gate, auto, emails, session
 
     -- the tunnel
+    local restart = r.tunnel_id == nil
     local tid = r.tunnel_id
     if tid then
         local res = api(AUTH, "GET", tunnel_path(acc, tid), nil, NEED_TUNNEL)
@@ -669,6 +674,7 @@ function M.apply_remote(args)
             { name = "glinet-" .. host:gsub("[^%w%-]", "") .. "-" .. os.date("%m%d%H%M"), config_src = "cloudflare" }, NEED_TUNNEL)
         if not res then return fail(e) end
         tid = res.result.id
+        restart = true
         r.tunnel_id = tid
         save_remote(cfg, r)
     end
@@ -729,7 +735,7 @@ function M.apply_remote(args)
     local st = read_json(STATE)
     st.check_fqdn, st.dns_ip, st.gate_ok = nil, nil, nil
     save_state(st)
-    tunnel_up(true)
+    tunnel_up(restart)
     return M.get_status()
 end
 
