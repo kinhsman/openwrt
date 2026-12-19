@@ -583,7 +583,7 @@ function M.apply_remote(args)
     if not tok or type(tok.result) ~= "string" then return fail(e or "Cloudflare did not give the tunnel a key.") end
     write_private(TTOKEN, tok.result)
     local ing, e2 = api(AUTH, "PUT", tunnel_path(acc, tid, "/configurations"), { config = { ingress = {
-        { hostname = fqdn, service = "http://127.0.0.1:8480", originRequest = {} },
+        { hostname = fqdn, service = "http://127.0.0.1:8480" },
         { service = "http_status:404" } } } }, NEED_TUNNEL)
     if not ing then return fail(e2) end
 
