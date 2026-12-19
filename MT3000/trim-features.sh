@@ -147,12 +147,28 @@ install_hook() {
 #!/bin/sh /etc/rc.common
 START=99
 
+# Heavy boot jobs take turns, so the router is not hit by all of them at once.
+wait_turn() {
+    n=0
+    until mkdir /tmp/addons-boot.lock 2>/dev/null; do
+        [ -n "\$(find /tmp/addons-boot.lock -mmin +15 2>/dev/null)" ] && rm -rf /tmp/addons-boot.lock && continue
+        n=\$((n + 1)); [ \$n -gt 90 ] && return 0
+        sleep 10
+    done
+    echo trim-features >/tmp/addons-boot.lock/who 2>/dev/null
+}
+end_turn() {
+    [ "\$(cat /tmp/addons-boot.lock/who 2>/dev/null)" = trim-features ] && rm -rf /tmp/addons-boot.lock
+}
+
 boot() {
     (
         for try in 1 2 3; do
             sleep 60
+            wait_turn
             out="\$(/bin/sh $APP install 2>&1)"
             rc=\$?
+            end_turn
             echo "\$out" | logger -t trim-features
             [ \$rc = 0 ] && break
         done

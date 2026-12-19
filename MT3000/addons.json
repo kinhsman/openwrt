@@ -8,7 +8,8 @@
     "app": "/etc/cloudflare/cloudflare-integration.sh",
     "open": "cloudflareddns",
     "confirm_off": "This turns off Dynamic DNS and Remote access, and removes the tunnel, the login rule and the name from Cloudflare. If you are using this page through Cloudflare, you will lose access. Continue?",
-    "icon": "cloudflare"
+    "icon": "cloudflare",
+    "boot": "cloudflare-ddns"
   },
   {
     "id": "web-terminal",

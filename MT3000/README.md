@@ -15,6 +15,7 @@ On that page every add-on has a switch. On installs it. Off removes it.
 - The router checks GitHub once a day.
 - The page shows "N updates available".
 - Nothing installs by itself. You press **Update all**, or **Update** on one row.
+- After a restart or a firmware upgrade, the add-ons put themselves back one at a time. The page shows which ones are done, working or waiting. Changes are paused until they finish. This takes a few minutes.
 
 No `wget` with HTTPS? Run `opkg update && opkg install wget` first.
 After any install or undo, reload the admin panel (Ctrl+F5, or Cmd+Shift+R on a Mac).

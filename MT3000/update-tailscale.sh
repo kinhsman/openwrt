@@ -220,6 +220,20 @@ install_hook() {
 #!/bin/sh /etc/rc.common
 START=99
 
+# Heavy boot jobs take turns, so the router is not hit by all of them at once.
+wait_turn() {
+    n=0
+    until mkdir /tmp/addons-boot.lock 2>/dev/null; do
+        [ -n "\$(find /tmp/addons-boot.lock -mmin +15 2>/dev/null)" ] && rm -rf /tmp/addons-boot.lock && continue
+        n=\$((n + 1)); [ \$n -gt 90 ] && return 0
+        sleep 10
+    done
+    echo update-tailscale >/tmp/addons-boot.lock/who 2>/dev/null
+}
+end_turn() {
+    [ "\$(cat /tmp/addons-boot.lock/who 2>/dev/null)" = update-tailscale ] && rm -rf /tmp/addons-boot.lock
+}
+
 boot() {
     /bin/sh $APP button 2>&1 | logger -t update-tailscale
     # A link means a firmware upgrade put the old Tailscale back.
@@ -227,7 +241,9 @@ boot() {
     (
         for try in 1 2 3 4 5; do
             sleep 90
+            wait_turn
             /bin/sh $APP 2>&1 | logger -t update-tailscale
+            end_turn
             [ -L $BIN/tailscale ] || break
         done
     ) >/dev/null 2>&1 </dev/null &

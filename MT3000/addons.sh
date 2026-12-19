@@ -148,6 +148,7 @@ local function clean(it)
         confirm_on = str(it.confirm_on, 500), confirm_off = str(it.confirm_off, 500),
         options = options, options_title = str(it.options_title, 120),
         icon = (str(it.icon, 30) or ""):match("^[%w%-]+$"),
+        boot = (str(it.boot, 40) or ""):match("^[%w%-]+$") or app:match("([%w%-]+)/[^/]+$"),
         option_on = str(it.option_on, 500), option_off = str(it.option_off, 500),
     }
 end
@@ -333,9 +334,72 @@ local function picks(it)
     return out
 end
 
+----------------------------------------------------------------------------
+-- after a restart (or a firmware upgrade) the add-ons put themselves back, one boot
+-- job each. This looks at which of those jobs are still running, so the page can
+-- show it. Only in the first 30 minutes after the router starts.
+----------------------------------------------------------------------------
+local BOOTLOCK = os.getenv("ADDONS_BOOTLOCK") or "/tmp/addons-boot.lock"
+local PSCMD = os.getenv("ADDONS_PS") and ("cat " .. q(os.getenv("ADDONS_PS"))) or "ps w 2>/dev/null"
+local REAPPLY = RUN .. "/reapply.json"
+local REAPPLY_WINDOW = 1800
+-- add-ons that are not on the page but also put themselves back after a restart
+local EXTRA = {
+    { id = "remove-goodcloud", title = "Remove GoodCloud", app = "/etc/remove-goodcloud/remove-goodcloud.sh", boot = "remove-goodcloud" },
+}
+
+local function uptime()
+    local v = tonumber(os.getenv("ADDONS_UPTIME") or "")
+    if v then return v end
+    return tonumber((read_all("/proc/uptime") or ""):match("^(%d+)")) or 1e9
+end
+
+local function reapply(list)
+    if uptime() > REAPPLY_WINDOW then return nil, {} end
+    local p = io.popen(PSCMD)
+    local ps = p and p:read("*a") or ""
+    if p then p:close() end
+    local owner = (read_all(BOOTLOCK .. "/who") or ""):match("^%s*(%S+)")
+    local held = exists(BOOTLOCK)
+    local seen = read_json(REAPPLY).seen or {}
+    local changed, state, order = false, {}, {}
+    local function check(id, title, app, boot)
+        if not exists(app) then return end
+        order[#order + 1] = id
+        local running = false
+        for line in ps:gmatch("[^\n]+") do
+            if line:find("rc.common", 1, true) and line:find(boot .. " boot", 1, true) then running = true break end
+        end
+        if running then
+            if not seen[id] then seen[id] = title changed = true end
+            state[id] = (held and owner ~= boot) and "waiting" or "working"
+        elseif seen[id] then
+            state[id] = "done"
+        end
+    end
+    for _, it in ipairs(list) do
+        if not it.core then check(it.id, it.title, it.app, it.boot) end
+    end
+    for _, x in ipairs(EXTRA) do check(x.id, x.title, x.app, x.boot) end
+    if changed then write_file(REAPPLY, cjson.encode({ seen = seen })) end
+    local items, active = {}, 0
+    for _, id in ipairs(order) do
+        if state[id] then
+            items[#items + 1] = { id = id, title = seen[id], state = state[id] }
+            if state[id] ~= "done" then active = active + 1 end
+        end
+    end
+    if #items == 0 then return nil, {} end
+    return { active = active, total = #items, done = #items - active, items = items }, state
+end
+
 local function alive(pid) return type(pid) == "number" and exists("/proc/" .. pid) end
 
 local function start_job(steps)
+    local ra = reapply(load_manifest())
+    if ra and ra.active > 0 then
+        return { error = "The add-ons are still being re-applied after the restart. Try again in a few minutes." }
+    end
     if not lock("job", 60) then
         local j = read_json(JOB)
         if j.state == "running" and alive(j.pid) then return { error = "Another change is still running." } end
@@ -371,7 +435,9 @@ function M.get_status()
         scanning = true
     end
     local items, updates = {}, 0
-    for _, it in ipairs(load_manifest()) do
+    local manifest = load_manifest()
+    local ra, rstate = reapply(manifest)
+    for _, it in ipairs(manifest) do
         local installed = exists(it.app)
         local update = installed and ((st.items or {})[it.id] or {}).update == true
         if update then updates = updates + 1 end
@@ -379,7 +445,7 @@ function M.get_status()
             id = it.id, title = it.title, desc = it.desc, where = it.where, open = it.open, core = it.core, icon = it.icon,
             installed = installed, update = update, confirm_on = it.confirm_on, confirm_off = it.confirm_off,
             options = installed and picks(it) or nil, options_title = it.options_title,
-            option_on = it.option_on, option_off = it.option_off,
+            option_on = it.option_on, option_off = it.option_off, reapply = rstate[it.id],
         }
     end
     local job_out
@@ -390,6 +456,7 @@ function M.get_status()
     return {
         items = items, updates = updates, scanning = scanning,
         checked_ago = st.checked and (now - st.checked) or nil, error = st.error, job = job_out,
+        reapply = ra,
     }
 end
 
@@ -486,6 +553,10 @@ write_page() {
     ".ao-where{font-size:12px;margin-top:2px;opacity:.8}",
     ".ao-badge{margin-left:8px;font-size:11px;font-weight:600;padding:1px 8px;border-radius:4px;background:rgba(245,166,35,.15);color:#b87408}",
     ".ao-act{display:flex;align-items:center;gap:14px;flex:none}",
+    ".ao-bar{height:6px;border-radius:3px;background:rgba(127,127,127,.25);overflow:hidden;margin:10px 0}.ao-bar>i{display:block;height:100%;background:#2fb56b;transition:width .5s}",
+    ".ao-ra{display:flex;justify-content:space-between;gap:12px;padding:4px 0;font-size:13px;color:var(--text-main)}.ao-rs{opacity:.8;white-space:nowrap}",
+    ".ao-bw{background:rgba(127,127,127,.2);color:var(--text-main)}",
+    ".ao-spin{display:inline-block;width:9px;height:9px;margin-right:6px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:ao-rot .8s linear infinite;vertical-align:-1px}@keyframes ao-rot{to{transform:rotate(360deg)}}",
     ".ao-link{color:#5272f7;cursor:pointer;font-size:13px;white-space:nowrap}",
     ".ao-link.ao-off{opacity:.45;pointer-events:none}",
     ".ao-fixed{font-size:12px;white-space:nowrap}",
@@ -540,7 +611,9 @@ write_page() {
     name: "addons",
     data: function () { return { s: null }; },
     computed: {
-      busy: function () { return !!(this.s && this.s.job && this.s.job.state === "running"); }
+      busy: function () { return !!(this.s && this.s.job && this.s.job.state === "running"); },
+      // no changes while a job runs, or while the add-ons are still putting themselves back
+      lock: function () { return this.busy || !!(this.s && this.s.reapply && this.s.reapply.active > 0); }
     },
     created: function () { this.dead = false; this.tick(); },
     beforeDestroy: function () { this.dead = true; clearTimeout(this.timer); },
@@ -551,7 +624,8 @@ write_page() {
         rpc("get_status").then(function (r) { if (!r.error) vm.s = r; }).catch(function () {}).then(function () {
           if (vm.dead) return;
           var fast = vm.s && (vm.busy || vm.s.scanning);
-          vm.timer = setTimeout(function () { vm.tick(); }, fast ? 1500 : 10000);
+          var re = vm.s && vm.s.reapply && vm.s.reapply.active > 0;
+          vm.timer = setTimeout(function () { vm.tick(); }, fast ? 1500 : re ? 3000 : 10000);
         });
       },
       take: function (r) {
@@ -572,14 +646,14 @@ write_page() {
       },
       toggle: function (it, on) {
         var vm = this;
-        if (vm.busy) return;
+        if (vm.lock) return;
         var text = on ? it.confirm_on : (it.confirm_off || "Remove " + it.title + " from the router?");
         var go = function () { vm.act(it.id, on ? "install" : "uninstall"); };
         if (text) vm.ask(text, on ? "Install" : "Remove", go); else go();
       },
       updateAll: function () {
         var vm = this;
-        if (vm.busy) return;
+        if (vm.lock) return;
         rpc("update_all").then(function (r) { vm.take(r); }).catch(function () {});
       },
       check: function () {
@@ -588,7 +662,7 @@ write_page() {
       },
       pick: function (it, o, on) {
         var vm = this;
-        if (vm.busy) return;
+        if (vm.lock) return;
         var text = (on ? it.option_on : it.option_off) || "";
         text = text.replace("{label}", o.label);
         var go = function () {
@@ -612,6 +686,23 @@ write_page() {
         return h("div", { staticClass: "ao-wrap" }, out);
       }
 
+      if (s.reapply) {
+        var ra = s.reapply;
+        var pct = Math.round(ra.done * 100 / ra.total);
+        out.push(card([
+          h("div", { class: "ao-head" }, [ra.active ? "Re-applying add-ons after the restart" : "Add-ons re-applied after the restart"]),
+          h("div", { class: "ao-sub" }, [ra.active
+            ? ra.done + " of " + ra.total + " done. The router can be slow for a few minutes. Keep it powered on."
+            : "All " + ra.total + (ra.total === 1 ? " is" : " are") + " back."]),
+          h("div", { class: "ao-bar" }, [h("i", { style: { width: pct + "%" } })])
+        ].concat(ra.items.map(function (x) {
+          return h("div", { class: "ao-ra", key: x.id }, [
+            h("span", [x.state === "done" ? "\u2713 " : "", x.title]),
+            h("span", { class: "ao-rs" }, [x.state === "done" ? "Done" : x.state === "waiting" ? "Waiting for its turn" : [h("i", { class: "ao-spin" }), "Working..."]])
+          ]);
+        }))));
+      }
+
       var job = s.job;
       var top = [h("div", { class: "ao-top" }, [
         h("div", [
@@ -624,10 +715,10 @@ write_page() {
           ])
         ]),
         h("div", { class: "ao-btns" }, [
-          h("span", { class: "ao-link" + (vm.busy || s.scanning ? " ao-off" : ""), on: { click: vm.check } }, ["Check now"]),
+          h("span", { class: "ao-link" + (vm.lock || s.scanning ? " ao-off" : ""), on: { click: vm.check } }, ["Check now"]),
           s.updates ? h("gl-button", {
             staticStyle: { margin: "0" },
-            attrs: { type: "primary", size: "small", disabled: vm.busy },
+            attrs: { type: "primary", size: "small", disabled: vm.lock },
             on: { click: vm.updateAll }
           }, ["Update all (" + s.updates + ")"]) : null
         ])
@@ -642,15 +733,17 @@ write_page() {
 
       var rows = s.items.filter(function (it) { return !it.core; }).map(function (it) {
         var title = [h("span", { class: "ao-name" }, [it.title])];
+        if (it.reapply === "working") title.push(h("span", { class: "ao-badge ao-bw" }, [h("i", { class: "ao-spin" }), "Re-applying..."]));
+        else if (it.reapply === "waiting") title.push(h("span", { class: "ao-badge ao-bw" }, ["Waiting for its turn"]));
         if (it.update) title.push(h("span", { class: "ao-badge" }, ["Update available"]));
         var act = [];
         if (it.installed && it.open)
           act.push(h("span", { class: "ao-link" + (vm.busy ? " ao-off" : ""), on: { click: function () { vm.open(it); } } }, ["Open"]));
         if (it.installed && it.update)
-          act.push(h("span", { class: "ao-link" + (vm.busy ? " ao-off" : ""), on: { click: function () { if (!vm.busy) vm.act(it.id, "update"); } } }, ["Update"]));
+          act.push(h("span", { class: "ao-link" + (vm.lock ? " ao-off" : ""), on: { click: function () { if (!vm.lock) vm.act(it.id, "update"); } } }, ["Update"]));
         if (it.core) act.push(h("span", { class: "ao-fixed" }, ["Always on"]));
         else act.push(h("gl-switch", {
-          attrs: { size: "small", disabled: vm.busy },
+          attrs: { size: "small", disabled: vm.lock },
           model: { value: it.installed, callback: function (on) { vm.toggle(it, on); } }
         }));
         var opts = null;
@@ -661,7 +754,7 @@ write_page() {
             return h("div", { class: "ao-opt", key: o.id }, [
               h("span", [o.label]),
               h("gl-switch", {
-                attrs: { size: "small", disabled: vm.busy },
+                attrs: { size: "small", disabled: vm.lock },
                 model: { value: o.on, callback: function (on) { vm.pick(it, o, on); } }
               })
             ]);

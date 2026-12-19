@@ -596,8 +596,9 @@ EOF
     ln -sf "../init.d/adguard-sync" "$BOOT_LINK"
     # Files a firmware upgrade keeps. The leading blank line guards against a
     # previous list without a final newline.
-    printf '\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$APP" "$APP_DIR/config.json" "$APP_DIR/auth" \
-        "$APP_DIR/original.yaml" "$APP_DIR/touched.json" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST"
+    printf '\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$APP" "$APP_DIR/config.json" "$APP_DIR/auth" \
+        "$APP_DIR/original.yaml" "$APP_DIR/touched.json" "$APP_DIR/applied.json" "$APP_DIR/before-sync.yaml" \
+        "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST"
 }
 
 # --update: fetch the newest version of this script from GitHub, check that it
