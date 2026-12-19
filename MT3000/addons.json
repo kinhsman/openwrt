@@ -1,0 +1,107 @@
+[
+  {
+    "id": "cloudflare-integration",
+    "title": "Cloudflare Integration",
+    "desc": "Dynamic DNS, and remote access to this admin page through a Cloudflare tunnel.",
+    "where": "Applications > Cloudflare Integration",
+    "script": "cloudflare-integration.sh",
+    "app": "/etc/cloudflare/cloudflare-integration.sh",
+    "open": "cloudflareddns",
+    "confirm_off": "This turns off Dynamic DNS and Remote access, and removes the tunnel, the login rule and the name from Cloudflare. If you are using this page through Cloudflare, you will lose access. Continue?"
+  },
+  {
+    "id": "web-terminal",
+    "title": "Terminal",
+    "desc": "A shell window inside the admin panel.",
+    "where": "System > Terminal",
+    "script": "web-terminal.sh",
+    "app": "/etc/web-terminal/web-terminal.sh",
+    "open": "webterminal"
+  },
+  {
+    "id": "live-traffic",
+    "title": "Live traffic chart",
+    "desc": "The last 3 minutes of download and upload.",
+    "where": "Internet page",
+    "script": "live-traffic.sh",
+    "app": "/etc/live-traffic/live-traffic.sh"
+  },
+  {
+    "id": "network-history",
+    "title": "Network history chart",
+    "desc": "Latency and packet loss over the last hour, 6 hours or day.",
+    "where": "Network Quality page",
+    "script": "network-history.sh",
+    "app": "/etc/network-history/network-history.sh"
+  },
+  {
+    "id": "speedtest-wan",
+    "title": "Speedtest button",
+    "desc": "Test the speed of each internet connection.",
+    "where": "Internet page",
+    "script": "speedtest-wan.sh",
+    "app": "/etc/speedtest-wan/speedtest-wan.sh"
+  },
+  {
+    "id": "adguard-sync",
+    "title": "AdGuard sync",
+    "desc": "Copy settings from another AdGuard Home.",
+    "where": "AdGuard Home page",
+    "script": "adguard-sync.sh",
+    "app": "/etc/adguard-sync/adguard-sync.sh"
+  },
+  {
+    "id": "custom-mac",
+    "title": "Custom WAN MAC",
+    "desc": "Type your own MAC address for the WAN port.",
+    "where": "Network > Ethernet Port",
+    "script": "custom-mac.sh",
+    "app": "/etc/custom-mac/custom-mac.sh"
+  },
+  {
+    "id": "system-theme",
+    "title": "System theme",
+    "desc": "The admin panel follows light or dark mode of your phone or computer.",
+    "where": "Admin panel theme",
+    "script": "system-theme.sh",
+    "app": "/etc/system-theme/system-theme.sh"
+  },
+  {
+    "id": "trim-features",
+    "title": "Trim features",
+    "desc": "Remove Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control.",
+    "where": "Admin menu",
+    "script": "trim-features.sh",
+    "app": "/etc/trim-features/trim-features.sh",
+    "confirm_on": "This removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control from the router. Continue?",
+    "confirm_off": "This puts them back. The router needs a reboot afterwards. Continue?"
+  },
+  {
+    "id": "update-tailscale",
+    "title": "Tailscale updater",
+    "desc": "An Update button for Tailscale.",
+    "where": "Tailscale page",
+    "script": "update-tailscale.sh",
+    "app": "/etc/update-tailscale/update-tailscale.sh",
+    "install": "button",
+    "confirm_off": "This puts back the firmware's Tailscale and restarts it. If you are connected through Tailscale, you will drop for a moment. Continue?"
+  },
+  {
+    "id": "fix-tailscale-watchdog-reboot",
+    "title": "Tailscale reboot fix",
+    "desc": "Stops a Tailscale restart from sometimes rebooting the router.",
+    "where": "Runs in the background",
+    "script": "fix-tailscale-watchdog-reboot.sh",
+    "app": "/etc/fix-tailscale-watchdog/fix-tailscale-watchdog-reboot.sh",
+    "install": "apply"
+  },
+  {
+    "id": "addons",
+    "title": "Add-ons",
+    "desc": "This page.",
+    "where": "Applications > Add-ons",
+    "script": "addons.sh",
+    "app": "/etc/glinet-addons/addons.sh",
+    "core": true
+  }
+]

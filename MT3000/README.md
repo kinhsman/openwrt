@@ -11,6 +11,23 @@ Every script here:
 If the router has no `wget` with HTTPS support, run `opkg update && opkg install wget` first.
 After installing or undoing, reload the admin panel with Ctrl+F5 (Cmd+Shift+R on a Mac).
 
+## Add-ons (one page for all of them)
+One page at Applications > Add-ons. Every add-on in this folder is a switch: on installs it, off removes it. The router checks GitHub once a day and shows "N updates available". Nothing installs by itself. You press **Update all**, or **Update** on one row. Turning off Cloudflare Integration or Trim features asks first.
+
+The add-ons stay separate scripts, so their own one-line installs below still work. The list comes from `addons.json` in this folder. A new add-on shows up on the page after you add it there.
+
+```sh
+wget -qO /tmp/ao.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/addons.sh && sh /tmp/ao.sh
+```
+Undo (removes the page; the add-ons it installed stay):
+```sh
+sh /etc/glinet-addons/addons.sh uninstall
+```
+Update to the newest version from GitHub:
+```sh
+sh /etc/glinet-addons/addons.sh --update
+```
+
 ## Cloudflare Integration (Dynamic DNS and remote access)
 Removes GL's Dynamic DNS and puts one page at Applications > Cloudflare Integration. Paste one Cloudflare API token (the page shows how to make it), load your domains, then turn on what you want. Each switch has its own domain and name.
 
@@ -107,6 +124,21 @@ sh /etc/speedtest-wan/speedtest-wan.sh uninstall
 Update to the newest version from GitHub:
 ```sh
 sh /etc/speedtest-wan/speedtest-wan.sh --update
+```
+
+## Stop a Tailscale restart from rebooting the router
+The router has a 31-second hardware watchdog. The firmware's Tailscale restart can take longer than that and reboot the router. This makes the restart shorter: it skips a 10-second wait and reloads the firewall instead of rebuilding it. Run it after installing "Update Tailscale to the latest" below, or on its own.
+
+```sh
+wget -qO /tmp/ft.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/fix-tailscale-watchdog-reboot.sh && sh /tmp/ft.sh
+```
+Undo (puts the firmware's file back):
+```sh
+sh /etc/fix-tailscale-watchdog/fix-tailscale-watchdog-reboot.sh uninstall
+```
+Update to the newest version from GitHub:
+```sh
+sh /etc/fix-tailscale-watchdog/fix-tailscale-watchdog-reboot.sh --update
 ```
 
 ## Update Tailscale to the latest

@@ -1,0 +1,635 @@
+#!/bin/sh
+# GL-MT3000 (firmware 4.x): one page, Applications > Add-ons. Every add-on in this
+# folder is a switch: on installs it, off removes it. The router checks GitHub once
+# a day and the page shows "update available" with one Update all button.
+# The add-ons stay separate scripts; this page only runs them.
+#
+#   sh addons.sh             install (redone after firmware upgrades)
+#   sh addons.sh check       show what is installed and which updates are waiting
+#   sh addons.sh uninstall   remove this page (the add-ons it installed stay)
+#   sh addons.sh --update    get the latest from GitHub and install it again
+
+APP_DIR="/etc/glinet-addons"
+APP="$APP_DIR/addons.sh"
+CORE="$APP_DIR/addons.lua"
+MANIFEST="$APP_DIR/manifest.json"
+RUN="/tmp/glinet-addons"
+RPC="/usr/lib/oui-httpd/rpc/glinet_addons"       # what the page talks to
+PAGE="/www/views/gl-sdk4-ui-addons.common.js.gz"
+MENU="/usr/share/oui/menu.d/glinet-addons.json"
+INIT="/etc/init.d/glinet-addons"
+BOOT_LINK="/etc/rc.d/S99glinet-addons"
+KEEP_LIST="/lib/upgrade/keep.d/glinet-addons"
+CRON="/etc/crontabs/root"
+CHANGED=0
+
+reload_web() { nginx -c /etc/nginx/nginx.conf -s reload >/dev/null 2>&1; }
+
+# put <file>: write stdin there, only when it differs
+put() {
+    cat >"$1.new" || return 1
+    if cmp -s "$1.new" "$1"; then rm -f "$1.new"
+    else mv "$1.new" "$1" && CHANGED=1; fi
+}
+
+write_core() {
+    put "$CORE" <<'LUA'
+-- Add-ons: the admin page talks to this, and cron runs "addons.lua scan" once a day.
+local cjson = require "cjson"
+
+local TESTDIR = os.getenv("ADDONS_DIR")            -- tests only: keeps everything in one folder
+local DIR = TESTDIR or "/etc/glinet-addons"
+local RUN = TESTDIR and (TESTDIR .. "/run") or "/tmp/glinet-addons"
+local RAW = os.getenv("ADDONS_RAW") or "https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000"
+local CORE = os.getenv("ADDONS_CORE") or (DIR .. "/addons.lua")
+local MANIFEST = DIR .. "/manifest.json"
+local STATE, JOB, PLAN, LOG = RUN .. "/state.json", RUN .. "/job.json", RUN .. "/plan.json", RUN .. "/job.log"
+local CURL = "/usr/bin/curl"
+local LUA = "/usr/bin/lua"
+local STALE_AFTER = 6 * 3600          -- the page asks for a fresh check when the last one is older
+local RETRY_AFTER = 600               -- and not more often than this when GitHub is out of reach
+
+local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+local function okres(r) return r == 0 or r == true end
+local function sh(cmd) return okres(os.execute(cmd .. " >/dev/null 2>&1")) end
+
+local function exists(path)
+    local f = io.open(path)
+    if f then f:close() return true end
+    return false
+end
+
+local function read_all(path)
+    local f = io.open(path)
+    if not f then return nil end
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+
+local function read_json(path)
+    local ok, t = pcall(cjson.decode, read_all(path) or "")
+    return ok and type(t) == "table" and t or {}
+end
+
+local function write_file(path, text)
+    local tmp = path .. ".tmp"
+    local f = io.open(tmp, "w")
+    if not f then return false end
+    f:write(text)
+    f:close()
+    return os.rename(tmp, path)
+end
+
+local function ensure_dirs() sh("mkdir -p " .. q(DIR) .. " " .. q(RUN)) end
+
+local function lock(name, minutes)
+    ensure_dirs()
+    local d = RUN .. "/" .. name .. ".lock"
+    if sh("mkdir " .. q(d)) then return true end
+    -- a lock left behind by a crash does not block for ever
+    if sh("find " .. q(d) .. " -maxdepth 0 -mmin +" .. minutes .. " | grep -q .") then
+        sh("rmdir " .. q(d))
+        return sh("mkdir " .. q(d))
+    end
+    return false
+end
+local function unlock(name) sh("rmdir " .. q(RUN .. "/" .. name .. ".lock")) end
+local function locked(name) return exists(RUN .. "/" .. name .. ".lock") end
+
+----------------------------------------------------------------------------
+-- the list of add-ons (from GitHub, checked before it is trusted)
+----------------------------------------------------------------------------
+local INSTALL_WORDS = { install = true, button = true, apply = true }
+
+local function clean(it)
+    if type(it) ~= "table" then return nil end
+    local function str(v, n) return type(v) == "string" and #v <= n and v or nil end
+    local id, script, app, title = str(it.id, 60), str(it.script, 80), str(it.app, 200), str(it.title, 80)
+    if not (id and script and app and title) then return nil end
+    if not (id:match("^[%w%-]+$") and script:match("^[%w%-]+%.sh$") and app:match("^/[%w%-_/%.]+$")) then return nil end
+    if app:find("..", 1, true) then return nil end
+    if not (app:sub(1, 5) == "/etc/" or (TESTDIR and app:sub(1, #TESTDIR) == TESTDIR)) then return nil end
+    local word = it.install or "install"
+    if not INSTALL_WORDS[word] then return nil end
+    local open = str(it.open, 40)
+    if open and not open:match("^%w+$") then open = nil end
+    return {
+        id = id, title = title, script = script, app = app, install = word, open = open, core = it.core == true,
+        desc = str(it.desc, 300) or "", where = str(it.where, 120) or "",
+        confirm_on = str(it.confirm_on, 500), confirm_off = str(it.confirm_off, 500),
+    }
+end
+
+local function load_manifest()
+    local list = {}
+    for _, it in ipairs(read_json(MANIFEST)) do
+        local c = clean(it)
+        if c then list[#list + 1] = c end
+    end
+    return list
+end
+
+local function find(id)
+    for _, it in ipairs(load_manifest()) do
+        if it.id == id then return it end
+    end
+end
+
+----------------------------------------------------------------------------
+-- checking GitHub
+----------------------------------------------------------------------------
+local function download_manifest()
+    ensure_dirs()
+    local tmp = RUN .. "/manifest.new"
+    if not sh(CURL .. " -fsSL --retry 2 --connect-timeout 15 -m 30 -o " .. q(tmp) .. " " .. q(RAW .. "/addons.json")) then
+        os.remove(tmp)
+        return false
+    end
+    local ok, t = pcall(cjson.decode, read_all(tmp) or "")
+    local good = 0
+    if ok and type(t) == "table" then
+        for _, it in ipairs(t) do if clean(it) then good = good + 1 end end
+    end
+    if good == 0 then os.remove(tmp) return false end
+    if not sh("cmp -s " .. q(tmp) .. " " .. q(MANIFEST)) then   -- write flash only when it changed
+        sh("cp " .. q(tmp) .. " " .. q(MANIFEST) .. ".tmp && mv " .. q(MANIFEST) .. ".tmp " .. q(MANIFEST))
+    end
+    os.remove(tmp)
+    return true
+end
+
+-- a script from GitHub, only kept if it came down whole
+local function fetch_script(it, dir)
+    sh("mkdir -p " .. q(dir))
+    local path = dir .. "/" .. it.script
+    if not sh(CURL .. " -fsSL --retry 2 --connect-timeout 15 -m 120 -o " .. q(path) .. " " .. q(RAW .. "/" .. it.script)) then
+        os.remove(path)
+        return nil
+    end
+    if not sh("head -n 1 " .. q(path) .. " | grep -q '^#!/bin/sh' && tail -n 1 " .. q(path) .. " | grep -q '^esac' && sh -n " .. q(path)) then
+        os.remove(path)
+        return nil
+    end
+    return path
+end
+
+local function scan(manifest_only)
+    if not lock("scan", 10) then return end
+    local old = read_json(STATE)
+    old.tried = os.time()
+    write_file(STATE, cjson.encode(old))
+    local got = download_manifest()
+    local err = (not got) and "Could not reach GitHub. Showing the last list." or nil
+    if manifest_only then
+        old.error = err
+        write_file(STATE, cjson.encode(old))
+        unlock("scan")
+        return
+    end
+    local items, any_ok = {}, got
+    for _, it in ipairs(load_manifest()) do
+        if exists(it.app) then
+            local path = fetch_script(it, RUN .. "/new")
+            if path then
+                items[it.id] = { update = not sh("cmp -s " .. q(path) .. " " .. q(it.app)) }
+                any_ok = true
+            else
+                items[it.id] = (old.items or {})[it.id] or {}
+                err = err or "Could not check every add-on. Try again later."
+            end
+        end
+    end
+    sh("rm -rf " .. q(RUN .. "/new"))
+    write_file(STATE, cjson.encode({
+        checked = any_ok and os.time() or old.checked, tried = os.time(), error = err, items = items,
+    }))
+    unlock("scan")
+end
+
+local function start_background(arg1)
+    sh("sh -c " .. q(LUA .. " " .. q(CORE) .. " " .. arg1 .. " </dev/null >/dev/null 2>&1 &"))
+end
+
+----------------------------------------------------------------------------
+-- doing the work: one add-on at a time, in the background
+----------------------------------------------------------------------------
+local function tail_of_log()
+    local out = {}
+    for line in (read_all(LOG) or ""):gmatch("[^\n]+") do out[#out + 1] = line end
+    local last = {}
+    for i = math.max(1, #out - 2), #out do last[#last + 1] = out[i] end
+    return table.concat(last, " "):sub(1, 300)
+end
+
+-- true, or false and what went wrong
+local function run_step(it, kind)
+    local cmd
+    if kind == "install" then
+        local path = fetch_script(it, RUN .. "/dl")
+        if not path then return false, "Could not download it. Check the internet connection." end
+        cmd = "sh " .. q(path) .. " " .. it.install
+    else
+        -- run a copy, because removing or updating replaces the script that is running
+        local copy = RUN .. "/run-" .. it.script
+        sh("cp " .. q(it.app) .. " " .. q(copy))
+        cmd = "sh " .. q(copy) .. " " .. (kind == "update" and "--update" or "uninstall")
+    end
+    local rc = os.execute("timeout 900 " .. cmd .. " >>" .. q(LOG) .. " 2>&1 </dev/null")
+    if not okres(rc) then
+        local why = tail_of_log()
+        return false, "it stopped with an error." .. (why ~= "" and (" " .. why) or "")
+    end
+    if kind == "install" and not exists(it.app) then return false, "it did not finish installing." end
+    if kind == "uninstall" and exists(it.app) then return false, "it is still installed." end
+    return true
+end
+
+local VERB = { install = "Installing", uninstall = "Removing", update = "Updating" }
+local DONE = { install = "is installed.", uninstall = "is removed.", update = "is up to date." }
+
+local function job()
+    local plan = read_json(PLAN)
+    local steps = plan.steps or {}
+    local pid = tonumber((read_all("/proc/self/stat") or ""):match("^(%d+)"))
+    local j = { state = "running", pid = pid, total = #steps, step = 0, started = os.time(), failures = {} }
+    local function save() write_file(JOB, cjson.encode(j)) end
+    save()
+    os.remove(LOG)
+    local done_titles = {}
+    for i, stp in ipairs(steps) do
+        local it = find(stp.id)
+        j.step = i
+        j.label = (VERB[stp.kind] or "Working on") .. " " .. (it and it.title or stp.id) .. "..."
+        save()
+        if it then
+            local ok, why = run_step(it, stp.kind)
+            if ok then done_titles[#done_titles + 1] = it.title
+            else j.failures[#j.failures + 1] = it.title .. ": " .. why end
+        end
+    end
+    j.finished = os.time()
+    if #j.failures == 0 then
+        j.state = "ok"
+        if #steps == 1 then
+            local it = find(steps[1].id)
+            j.message = (it and it.title or "It") .. " " .. DONE[steps[1].kind] .. (steps[1].kind == "update" and "" or " Reload the admin page (Ctrl+F5) to see the change.")
+        else
+            j.message = "Done. " .. #steps .. " add-ons updated. Reload the admin page (Ctrl+F5)."
+        end
+    else
+        j.state = "error"
+        j.message = table.concat(j.failures, "  ")
+    end
+    save()
+    unlock("job")
+    scan(false)
+end
+
+local function alive(pid) return type(pid) == "number" and exists("/proc/" .. pid) end
+
+local function start_job(steps)
+    if not lock("job", 60) then
+        local j = read_json(JOB)
+        if j.state == "running" and alive(j.pid) then return { error = "Another change is still running." } end
+        unlock("job")
+        if not lock("job", 60) then return { error = "Another change is still running." } end
+    end
+    write_file(PLAN, cjson.encode({ steps = steps }))
+    write_file(JOB, cjson.encode({ state = "running", total = #steps, step = 0, started = os.time(), label = "Starting..." }))
+    start_background("job")
+    return nil
+end
+
+----------------------------------------------------------------------------
+-- what the page calls
+----------------------------------------------------------------------------
+local M = {}
+
+function M.get_status()
+    ensure_dirs()
+    local st = read_json(STATE)
+    local now = os.time()
+    local j = read_json(JOB)
+    if j.state == "running" and j.pid and not alive(j.pid) then
+        j.state, j.message, j.finished = "error", "The change was interrupted.", now
+        write_file(JOB, cjson.encode(j))
+        unlock("job")
+    end
+    local scanning = locked("scan")
+    -- the daily cron does the regular check; this covers a router that was off at that time
+    if not scanning and j.state ~= "running"
+        and now - (st.checked or 0) > STALE_AFTER and now - (st.tried or 0) > RETRY_AFTER then
+        start_background("scan")
+        scanning = true
+    end
+    local items, updates = {}, 0
+    for _, it in ipairs(load_manifest()) do
+        local installed = exists(it.app)
+        local update = installed and ((st.items or {})[it.id] or {}).update == true
+        if update then updates = updates + 1 end
+        items[#items + 1] = {
+            id = it.id, title = it.title, desc = it.desc, where = it.where, open = it.open, core = it.core,
+            installed = installed, update = update, confirm_on = it.confirm_on, confirm_off = it.confirm_off,
+        }
+    end
+    local job_out
+    if j.state then
+        job_out = { state = j.state, step = j.step, total = j.total, label = j.label, message = j.message,
+            age = j.finished and (now - j.finished) or nil }
+    end
+    return {
+        items = items, updates = updates, scanning = scanning,
+        checked_ago = st.checked and (now - st.checked) or nil, error = st.error, job = job_out,
+    }
+end
+
+function M.scan()
+    ensure_dirs()
+    if not locked("scan") then start_background("scan") end
+    local s = M.get_status()
+    s.scanning = true
+    return s
+end
+
+function M.act(args)
+    local it = find(tostring(args.id or ""))
+    if not it then return { error = "That add-on is not in the list." } end
+    local kind, installed = args.action, exists(it.app)
+    if kind == "install" then
+        if it.core or installed then return { error = "It is already installed." } end
+    elseif kind == "uninstall" then
+        if it.core then return { error = "This page cannot remove itself." } end
+        if not installed then return { error = "It is not installed." } end
+    elseif kind == "update" then
+        if not installed then return { error = "It is not installed." } end
+    else
+        return { error = "Unknown action." }
+    end
+    local err = start_job({ { id = it.id, kind = kind } })
+    if err then return err end
+    return M.get_status()
+end
+
+function M.update_all()
+    local st = read_json(STATE)
+    local steps, last = {}, nil
+    for _, it in ipairs(load_manifest()) do
+        if exists(it.app) and ((st.items or {})[it.id] or {}).update == true then
+            local step = { id = it.id, kind = "update" }
+            if it.core then last = step else steps[#steps + 1] = step end   -- this page goes last
+        end
+    end
+    if last then steps[#steps + 1] = last end
+    if #steps == 0 then return { error = "Everything is up to date." } end
+    local err = start_job(steps)
+    if err then return err end
+    return M.get_status()
+end
+
+if not ngx and arg then
+    if arg[1] == "scan" then scan(false)
+    elseif arg[1] == "manifest" then scan(true)
+    elseif arg[1] == "job" then job() end
+end
+
+return M
+LUA
+}
+
+write_page() {
+    cat >/tmp/glinet-addons-page.js <<'JS'
+(function () {
+  "use strict";
+  var CSS = [
+    ".ad-wrap{padding:20px 0}.ad-main{max-width:760px;color:var(--text-weak)}.ad-gap{margin-bottom:16px}",
+    ".ad-note{padding:12px 15px;border-radius:4px;margin:10px 15px;line-height:1.5;background:rgba(82,114,247,.09)}",
+    ".ad-ok{background:rgba(0,200,180,.1);color:#00a896}",
+    ".ad-warn{background:rgba(245,166,35,.13);color:#b87408}",
+    ".ad-bad{background:rgba(224,52,52,.12);color:#d12b2b}",
+    ".ad-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 15px}",
+    ".ad-head{font-size:16px;font-weight:600;color:var(--text-main)}.ad-sub{font-size:12px;margin-top:2px}",
+    ".ad-btns{display:flex;gap:14px;align-items:center}",
+    ".ad-list{list-style:none;margin:0;padding:0}",
+    ".ad-list>li:first-child{border-top:0}",
+    ".ad-list>li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 15px;border-top:1px solid var(--divider)}",
+    ".ad-name{font-weight:600;color:var(--text-main)}.ad-desc{margin-top:2px;line-height:1.4}",
+    ".ad-where{font-size:12px;margin-top:2px;opacity:.8}",
+    ".ad-badge{margin-left:8px;font-size:11px;font-weight:600;padding:1px 8px;border-radius:4px;background:rgba(245,166,35,.15);color:#b87408}",
+    ".ad-act{display:flex;align-items:center;gap:14px;flex:none}",
+    ".ad-link{color:#5272f7;cursor:pointer;font-size:13px;white-space:nowrap}",
+    ".ad-link.ad-off{opacity:.45;pointer-events:none}",
+    ".ad-fixed{font-size:12px;white-space:nowrap}",
+    "@media(max-width:600px){.ad-list>li{align-items:flex-start}.ad-act{flex-direction:column;align-items:flex-end;gap:8px}}"
+  ].join("");
+
+  function rpc(method, args) {
+    return window.$rpcRequest("call", ["sid", "glinet_addons", method, args || {}]);
+  }
+  function ago(sec) {
+    if (sec < 90) return "just now";
+    if (sec < 5400) return Math.round(sec / 60) + " min ago";
+    if (sec < 129600) return Math.round(sec / 3600) + " hours ago";
+    return Math.round(sec / 86400) + " days ago";
+  }
+
+  return {
+    name: "addons",
+    data: function () { return { s: null }; },
+    computed: {
+      busy: function () { return !!(this.s && this.s.job && this.s.job.state === "running"); }
+    },
+    created: function () { this.dead = false; this.tick(); },
+    beforeDestroy: function () { this.dead = true; clearTimeout(this.timer); },
+    methods: {
+      tick: function () {
+        var vm = this;
+        clearTimeout(vm.timer);
+        rpc("get_status").then(function (r) { if (!r.error) vm.s = r; }).catch(function () {}).then(function () {
+          if (vm.dead) return;
+          var fast = vm.s && (vm.busy || vm.s.scanning);
+          vm.timer = setTimeout(function () { vm.tick(); }, fast ? 1500 : 10000);
+        });
+      },
+      take: function (r) {
+        if (r.error) { this.$message.error(r.error); return; }
+        this.s = r;
+        this.tick();
+      },
+      ask: function (text, button, then) {
+        var vm = this;
+        vm.$alert({
+          content: function () { return vm.$createElement("p", text); },
+          title: vm.$t("core.caution"), confirmText: button, contentType: "vnode", onConfirm: then
+        });
+      },
+      act: function (id, action) {
+        var vm = this;
+        rpc("act", { id: id, action: action }).then(function (r) { vm.take(r); }).catch(function () {});
+      },
+      toggle: function (it, on) {
+        var vm = this;
+        if (vm.busy) return;
+        var text = on ? it.confirm_on : (it.confirm_off || "Remove " + it.title + " from the router?");
+        var go = function () { vm.act(it.id, on ? "install" : "uninstall"); };
+        if (text) vm.ask(text, on ? "Install" : "Remove", go); else go();
+      },
+      updateAll: function () {
+        var vm = this;
+        if (vm.busy) return;
+        rpc("update_all").then(function (r) { vm.take(r); }).catch(function () {});
+      },
+      check: function () {
+        var vm = this;
+        rpc("scan").then(function (r) { vm.take(r); }).catch(function () {});
+      },
+      open: function (it) {
+        this.$router.push({ name: it.open });
+      }
+    },
+    render: function (h) {
+      var vm = this, s = this.s;
+      function note(cls, text) { return h("div", { class: "ad-note " + cls }, [text]); }
+      function card(children) {
+        return h("div", { class: "ad-gap" }, [h("gl-card", [h("div", { class: "ad-main" }, children)])]);
+      }
+      var out = [h("style", [CSS]), h("gl-title", { attrs: { title: "Add-ons" } })];
+      if (!s) {
+        out.push(card([note("", "Loading...")]));
+        return h("div", { staticClass: "ad-wrap" }, out);
+      }
+
+      var job = s.job;
+      var top = [h("div", { class: "ad-top" }, [
+        h("div", [
+          h("div", { class: "ad-head" }, ["Updates"]),
+          h("div", { class: "ad-sub" }, [s.scanning ? "Checking GitHub..." :
+            (s.checked_ago === undefined || s.checked_ago === null ? "Not checked yet" : "Last checked " + ago(s.checked_ago))])
+        ]),
+        h("div", { class: "ad-btns" }, [
+          h("span", { class: "ad-link" + (vm.busy || s.scanning ? " ad-off" : ""), on: { click: vm.check } }, ["Check now"]),
+          h("gl-button", {
+            staticStyle: { margin: "0" },
+            attrs: { type: "primary", size: "small", disabled: vm.busy || !s.updates },
+            on: { click: vm.updateAll }
+          }, [s.updates ? "Update all (" + s.updates + ")" : "Update all"])
+        ])
+      ])];
+      if (vm.busy) top.push(note("", (job.label || "Working...") + (job.total > 1 ? " (" + job.step + " of " + job.total + ")" : "")));
+      else if (job && job.state === "ok" && job.age < 180) top.push(note("ad-ok", job.message));
+      else if (job && job.state === "error" && job.age < 600) top.push(note("ad-bad", job.message));
+      if (!vm.busy && s.error) top.push(note("ad-warn", s.error));
+      if (!vm.busy && s.updates) top.push(note("ad-warn", s.updates === 1 ? "1 update is available." : s.updates + " updates are available."));
+      out.push(card(top));
+
+      var rows = s.items.map(function (it) {
+        var title = [h("span", { class: "ad-name" }, [it.title])];
+        if (it.update) title.push(h("span", { class: "ad-badge" }, ["Update available"]));
+        var act = [];
+        if (it.installed && it.open)
+          act.push(h("span", { class: "ad-link" + (vm.busy ? " ad-off" : ""), on: { click: function () { vm.open(it); } } }, ["Open"]));
+        if (it.installed && it.update)
+          act.push(h("span", { class: "ad-link" + (vm.busy ? " ad-off" : ""), on: { click: function () { if (!vm.busy) vm.act(it.id, "update"); } } }, ["Update"]));
+        if (it.core) act.push(h("span", { class: "ad-fixed" }, ["Always on"]));
+        else act.push(h("gl-switch", {
+          attrs: { size: "small", disabled: vm.busy },
+          model: { value: it.installed, callback: function (on) { vm.toggle(it, on); } }
+        }));
+        return h("li", { key: it.id }, [
+          h("div", [
+            h("div", title),
+            h("div", { class: "ad-desc" }, [it.desc]),
+            it.where ? h("div", { class: "ad-where" }, ["Where: " + it.where]) : null
+          ]),
+          h("div", { class: "ad-act" }, act)
+        ]);
+      });
+      out.push(card([h("ul", { class: "ad-list" }, rows)]));
+      return h("div", { staticClass: "ad-wrap" }, out);
+    }
+  };
+})()
+JS
+}
+
+install_all() {
+    [ -d /usr/lib/oui-httpd/rpc ] && [ -d /usr/share/oui/menu.d ] ||
+        { echo "This needs a GL.iNet router on firmware 4.x."; return 1; }
+    mkdir -p "$APP_DIR" "${KEEP_LIST%/*}" "$RUN" || return 1
+    [ "$0" = "$APP" ] || cp "$0" "$APP" || return 1
+
+    CHANGED=0
+    write_core
+    put "$RPC" <<EOF
+return dofile("$CORE")
+EOF
+    [ "$CHANGED" = 1 ] && reload_web
+
+    write_page && gzip -9 -c /tmp/glinet-addons-page.js >"$PAGE.new" && chmod 644 "$PAGE.new" && mv "$PAGE.new" "$PAGE"
+    rm -f /tmp/glinet-addons-page.js
+    cat >"$MENU" <<'EOF'
+{"index":10,"view":"addons","title":"Add-ons","level":2,"parent":"applications","parent_icon":"application","parent_index":55,"show_mode":["router","wds","relay","mesh","ap"]}
+EOF
+
+    line="17 4 * * * lua $CORE scan # glinet-addons"
+    if ! grep -qF "$line" "$CRON" 2>/dev/null; then
+        sed -i '/# glinet-addons$/d' "$CRON" 2>/dev/null
+        echo "$line" >>"$CRON"
+        /etc/init.d/cron enable
+        /etc/init.d/cron restart
+    fi
+
+    printf '#!/bin/sh /etc/rc.common\nSTART=99\n\nstart() {\n    sh %s install 2>&1 | logger -t glinet-addons\n}\n' "$APP" >"$INIT"
+    chmod 755 "$INIT"
+    ln -sf "../init.d/glinet-addons" "$BOOT_LINK"
+    # Files a firmware upgrade keeps. The leading blank line guards against a
+    # previous list without a final newline.
+    printf '\n%s\n%s\n%s\n%s\n%s\n' "$APP" "$MANIFEST" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST"
+
+    # the list of add-ons now (quick), the update check in the background
+    lua "$CORE" manifest
+    sh -c "lua $CORE scan </dev/null >/dev/null 2>&1 &"
+}
+
+# --update: fetch the newest version of this script from GitHub, check that it
+# came down whole, then run its install again from it. If the download fails or
+# is cut short, nothing is changed. The same block is in every script of this folder.
+SELF_URL="https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/addons.sh"
+self_update() {
+    new="/tmp/addons.sh.new"
+    echo "Getting the latest addons.sh from GitHub..."
+    if ! wget -qO "$new" "$SELF_URL"; then
+        rm -f "$new"; echo "Could not download it, nothing changed."; return 1
+    fi
+    if ! head -n 1 "$new" | grep -q '^#!/bin/sh' || ! tail -n 1 "$new" | grep -q '^esac' \
+        || ! sh -n "$new" 2>/dev/null; then
+        rm -f "$new"; echo "The download is not a whole script, nothing changed."; return 1
+    fi
+    if cmp -s "$new" "$APP" 2>/dev/null; then echo "Already the latest version, applying it again."
+    else echo "Newer version found."; fi
+    sh "$new" install; rc=$?
+    rm -f "$new"
+    return $rc
+}
+
+case "${1:-install}" in
+    install)
+        install_all || exit 1
+        echo "Add-ons is ready: Applications > Add-ons. Reload with Ctrl+F5." ;;
+    check)
+        [ -f "$PAGE" ] && echo "Add-ons page: installed" || echo "Add-ons page: not installed"
+        [ -f "$CORE" ] && lua -e "local s = dofile('$CORE').get_status()
+            for _, it in ipairs(s.items) do
+                print(string.format('%-34s %s%s', it.title, it.installed and 'installed' or '-', it.update and '   UPDATE AVAILABLE' or ''))
+            end
+            print(s.updates .. ' update(s) waiting. ' .. (s.error or ''))" ;;
+    uninstall)
+        sed -i '/# glinet-addons$/d' "$CRON" 2>/dev/null && /etc/init.d/cron restart
+        rm -f "$PAGE" "$MENU" "$RPC" "$BOOT_LINK" "$INIT" "$KEEP_LIST" "$CORE" "$MANIFEST" "$APP"
+        rm -rf "$RUN"
+        rmdir "$APP_DIR" 2>/dev/null
+        reload_web
+        echo "Removed. The add-ons it installed are still installed." ;;
+    --update) self_update || exit 1 ;;
+    *) echo "Usage: sh $0 [check|install|uninstall|--update]"; exit 2 ;;
+esac

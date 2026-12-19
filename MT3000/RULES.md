@@ -14,3 +14,4 @@ The add-ons and their install lines are in the [readme](README.md).
    `update-tailscale.sh` is the exception: it never touches Tailscale itself.
 7. **Claude updates the router with `--update` only.** Never by copying files. That tests the flag every time. If it fails, fix the script. The first install of a new add-on uses the readme line, once.
 8. **Push, check, then update the router.** Commit, push, check GitHub has it, run `--update`, check the router.
+9. **It is listed in `addons.json`.** That is how it shows up on the Add-ons page, with a switch.
