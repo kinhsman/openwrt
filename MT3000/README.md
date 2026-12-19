@@ -42,11 +42,11 @@ wget -qO /tmp/ci.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT30
 ```
 Undo (puts GL's Dynamic DNS back, and removes the tunnel, login rule and name from Cloudflare):
 ```sh
-sh /etc/cloudflare-ddns/cloudflare-integration.sh uninstall
+sh /etc/cloudflare/cloudflare-integration.sh uninstall
 ```
 Update to the newest version from GitHub:
 ```sh
-sh /etc/cloudflare-ddns/cloudflare-integration.sh --update
+sh /etc/cloudflare/cloudflare-integration.sh --update
 ```
 
 ## Copy settings from another AdGuard Home

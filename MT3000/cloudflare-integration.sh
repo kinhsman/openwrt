@@ -11,7 +11,8 @@
 #   sh cloudflare-integration.sh uninstall   remove it and put GL's Dynamic DNS back
 #   sh cloudflare-integration.sh --update    get the latest from GitHub and install it again
 
-APP_DIR="/etc/cloudflare-ddns"
+APP_DIR="/etc/cloudflare"
+OLD_DIR="/etc/cloudflare-ddns"                   # where it lived before; moved over on install
 APP="$APP_DIR/cloudflare-integration.sh"
 OLD_APP="$APP_DIR/cloudflare-ddns.sh"            # its name before the rename; cleaned up below
 CORE="$APP_DIR/ddns.lua"
@@ -54,7 +55,7 @@ write_core() {
 -- Cloudflare Integration: the admin page talks to this, and cron runs "ddns.lua run".
 local cjson = require "cjson"
 
-local DIR = os.getenv("CF_DIR") or "/etc/cloudflare-ddns"
+local DIR = os.getenv("CF_DIR") or "/etc/cloudflare"
 local TEST = os.getenv("CF_DIR") ~= nil           -- tests: no services, no downloads
 local CONFIG = DIR .. "/config.json"
 local AUTH = DIR .. "/auth"   -- curl reads the token from here, so it never shows in a process list
@@ -775,7 +776,7 @@ write_door() {
 local cjson = require "cjson"
 local ubus = require "oui.ubus"
 
-local DIR = "/etc/cloudflare-ddns"
+local DIR = "/etc/cloudflare"
 local CACHE = "/tmp/cloudflare-door"
 local OPENSSL = "/usr/bin/openssl"
 local CURL = "/usr/bin/curl"
@@ -949,7 +950,7 @@ server {
     proxy_set_header Cf-Access-Jwt-Assertion "";
 
     location = / {
-        access_by_lua_file /etc/cloudflare-ddns/door.lua;
+        access_by_lua_file /etc/cloudflare/door.lua;
         add_header Set-Cookie $cf_cookie;
         proxy_pass http://127.0.0.1:80;
     }
@@ -1474,11 +1475,24 @@ restore_stock() {
     [ -x /etc/init.d/gl_ddns ] && /etc/init.d/gl_ddns enable >/dev/null 2>&1
 }
 
+# Older versions kept everything in /etc/cloudflare-ddns. Move it all over, settings,
+# keys and the tunnel program included. The tunnel stops first, because its files
+# are about to move, and starts again at the end of the install.
+migrate_dir() {
+    [ -d "$OLD_DIR" ] && [ ! -e "$APP_DIR" ] || return 0
+    [ -x "$TUNNEL_INIT" ] && "$TUNNEL_INIT" stop >/dev/null 2>&1
+    mv "$OLD_DIR" "$APP_DIR" || return 1
+    case "$0" in "$OLD_DIR"/*) SELF="$APP_DIR/${0##*/}" ;; esac
+    echo "Moved $OLD_DIR to $APP_DIR."
+}
+
 install_all() {
     [ -d /usr/lib/oui-httpd/rpc ] && [ -d /usr/share/oui/menu.d ] ||
         { echo "This needs a GL.iNet router on firmware 4.x."; return 1; }
+    SELF="$0"
+    migrate_dir || return 1
     mkdir -p "$APP_DIR" "${KEEP_LIST%/*}" "$RUN" && chmod 700 "$APP_DIR" || return 1
-    [ "$0" = "$APP" ] || cp "$0" "$APP" || return 1
+    [ "$SELF" = "$APP" ] || cp "$SELF" "$APP" || return 1
     [ "$OLD_APP" = "$APP" ] || rm -f "$OLD_APP"
 
     CHANGED=0
@@ -1594,6 +1608,7 @@ case "${1:-install}" in
             "$CORE" "$DOORLUA" "$BIN" "$TTOKEN" "$APP_DIR/door.json" "$APP_DIR/config.json" "$APP_DIR/auth" "$APP" "$OLD_APP" /tmp/cloudflare-ddns.json
         rm -rf "$RUN" /tmp/cloudflare-door
         rmdir "$APP_DIR" 2>/dev/null
+        rm -rf "$OLD_DIR"
         restore_stock
         [ -f "/rom$HOME_JS" ] && cp "/rom$HOME_JS" "$HOME_JS"
         reload_web
