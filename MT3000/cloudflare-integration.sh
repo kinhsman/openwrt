@@ -1323,7 +1323,7 @@ write_page() {
       if (vm.r.on) {
         if (vm.perm && vm.perm.remote && vm.perm.remote.missing.length) remBody.push(note("cf-warn", vm.missingText(vm.perm.remote.missing)));
         if (!vm.r.gate)
-          remBody.push(note("cf-danger", "Not protected. Anyone on the internet can reach your router's login page. Turn on Cloudflare login first."));
+          remBody.push(note("cf-danger", "Not protected. Anyone on the internet can reach your router's login page. Turn on \"Use Cloudflare Access login\"."));
         else if (rs.enabled && rs.gate_ok === false)
           remBody.push(note("cf-danger", "Cloudflare login is not active on " + rs.fqdn + ". Anyone on the internet can reach your router's login page."));
         if (rs.enabled && rs.error) {
@@ -1347,7 +1347,7 @@ write_page() {
         ];
         remBody.push(h("ul", { class: "cf-list" }, rows));
         remBody.push(h("div", { class: "cf-sec" }, ["Protect it", h("span", { class: "cf-badge" }, ["Recommended"])]));
-        var prot = [row("Cloudflare login first", [h("gl-switch", { attrs: { size: "small" }, model: bind(vm.r, "gate") })], "cf-inline")];
+        var prot = [row("Use Cloudflare Access login", [h("gl-switch", { attrs: { size: "small" }, model: bind(vm.r, "gate") })], "cf-inline")];
         if (vm.r.gate) {
           prot.push(row("Allowed emails", [
             h("el-input", { attrs: { placeholder: "you@gmail.com" }, model: bind(vm.r, "emails") }),
@@ -1594,7 +1594,7 @@ case "${1:-install}" in
             local r = s.remote
             if not r.enabled then print('Remote access: off') else
                 print('Remote access: ' .. (r.fqdn or '?') .. '  ' .. (r.error or (r.fetching and 'downloading the tunnel program') or (r.ready and 'ready' or (r.connected and (r.dns and 'connected, checking the login' or 'connected, name not visible on the internet yet') or 'not connected'))))
-                print('Cloudflare login first: ' .. tostring(r.gate) .. '   Skip the router password: ' .. tostring(r.auto))
+                print('Use Cloudflare Access login: ' .. tostring(r.gate) .. '   Skip the router password: ' .. tostring(r.auto))
                 if not r.gate then print('WARNING: not protected, anyone on the internet can reach the router login page.') end
             end" ;;
     uninstall)
