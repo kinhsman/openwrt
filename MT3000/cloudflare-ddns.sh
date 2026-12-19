@@ -361,14 +361,42 @@ local function teardown(auth, r)
     return problems
 end
 
-local function gate_probe(fqdn)
-    local out = run({ CURL, "-sS", "-m", "10", "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", "https://" .. fqdn .. "/" })
+-- the address the whole internet gets for this name, asked of Cloudflare's own DNS
+-- (this router's DNS may still remember "no such name" for a few minutes)
+local function public_address(fqdn)
+    local out = run({ CURL, "-sS", "-m", "5", "-H", "accept: application/dns-json",
+        "https://1.1.1.1/dns-query?type=A&name=" .. fqdn })
+    local ok, j = pcall(cjson.decode, out)
+    if not ok or type(j) ~= "table" or j.Status ~= 0 or type(j.Answer) ~= "table" then return nil end
+    for _, a in ipairs(j.Answer) do
+        if a.type == 1 and type(a.data) == "string" and a.data:match("^%d+%.%d+%.%d+%.%d+$") then return a.data end
+    end
+end
+
+-- true when opening the name sends you to the Cloudflare login, false when it does not, nil when unsure
+local function gate_probe(fqdn, ip)
+    local out = run({ CURL, "-sS", "-m", "10", "-o", "/dev/null", "--resolve", fqdn .. ":443:" .. ip,
+        "-w", "%{http_code} %{redirect_url}", "https://" .. fqdn .. "/" })
     local code, url = out:match("^(%d+)%s*(.*)$")
     if not code or code == "000" then return nil end
     if url:find("cloudflareaccess.com", 1, true) then return true end
     local n = tonumber(code)
     if n >= 500 or n == 403 then return nil end
     return false
+end
+
+-- Is the name visible on the internet yet, and does the login answer there?
+-- Asked at most every 10 seconds while waiting, every 5 minutes once all is well.
+local function refresh_checks(r, st)
+    local now = os.time()
+    local same = st.check_fqdn == r.fqdn
+    if same and st.dns_ip and now - (st.dns_at or 0) < 300 and (not r.gate or st.gate_ok == true) then return st end
+    if same and now - (st.dns_at or 0) < 10 then return st end
+    st.check_fqdn, st.dns_at, st.gate_ok = r.fqdn, now, nil
+    st.dns_ip = public_address(r.fqdn)
+    if st.dns_ip and r.gate then st.gate_ok = gate_probe(r.fqdn, st.dns_ip) end
+    save_state(st)
+    return st
 end
 
 -- runs from cron: keeps the program and tunnel up, and checks the login is really in front
@@ -382,12 +410,7 @@ local function remote_watch()
     elseif not pid_of("cloudflared") then
         tunnel_ctl("start")
     end
-    local st = read_json(STATE)
-    local now = os.time()
-    if r.gate and r.fqdn and (st.gate_fqdn ~= r.fqdn or now - (st.gate_at or 0) >= 300) then
-        st.gate_ok, st.gate_fqdn, st.gate_at = gate_probe(r.fqdn), r.fqdn, now
-        save_state(st)
-    end
+    refresh_checks(r, read_json(STATE))
 end
 
 local M = {}
@@ -410,7 +433,12 @@ local function remote_status()
         out.program = exists(BIN)
         local ok, ready = pcall(cjson.decode, run({ CURL, "-s", "-m", "2", READY }))
         out.connected = ok and type(ready) == "table" and ready.status == 200 and (ready.readyConnections or 0) > 0
-        if out.gate and st.gate_fqdn == r.fqdn then out.gate_ok = st.gate_ok end
+        if out.connected and not TEST then
+            st = refresh_checks(r, st)
+            out.dns = st.check_fqdn == r.fqdn and st.dns_ip ~= nil
+            if out.gate and out.dns then out.gate_ok = st.gate_ok end
+            out.ready = out.dns and (not out.gate or out.gate_ok == true) or false
+        end
     end
     return out
 end
@@ -423,7 +451,7 @@ function M.get_status()
     if cfg.enabled or rem.enabled then
         dot = "ok"
         if cfg.enabled and not (mine and st.ip and not st.error) then dot = "warn" end
-        if rem.enabled and (rem.error or not rem.connected) then dot = "warn" end
+        if rem.enabled and (rem.error or not rem.ready) then dot = "warn" end
     end
     return {
         has_token = exists(AUTH),
@@ -694,7 +722,7 @@ function M.apply_remote(args)
     write_private(DOOR, cjson.encode({ team = r.team, aud = r.aud, emails = emails, auto = auto and gate }))
     set_remote_error(nil)
     local st = read_json(STATE)
-    st.gate_ok, st.gate_fqdn, st.gate_at = nil, nil, nil
+    st.check_fqdn, st.dns_ip, st.gate_ok = nil, nil, nil
     save_state(st)
     tunnel_up(true)
     return M.get_status()
@@ -1178,7 +1206,7 @@ write_page() {
         vm.token = "";
         vm.help = false;
         vm.perm = null;
-        vm.refresh(true).then(function () { vm.$message.success("Saved"); });
+        vm.refresh(true).then(function () { vm.$message.success(vm.r.on ? "Saved. The remote link is ready when the green banner shows." : "Saved"); });
       },
       forget: function () {
         var vm = this;
@@ -1288,7 +1316,9 @@ write_page() {
           remBody.push(h("div", { class: "cf-note cf-warn" }, [rs.error + " ",
             ztHint ? h("a", { attrs: { href: ZT_URL, target: "_blank", rel: "noopener noreferrer" }, style: { color: "#5272f7" } }, ["Open Zero Trust"]) : null]));
         } else if (rs.enabled && rs.fetching) remBody.push(note("", "Downloading Cloudflare's tunnel program (36 MB). This takes a minute."));
-        else if (rs.enabled && rs.connected) remBody.push(note(vm.r.gate ? "cf-ok" : "cf-warn", "Connected. https://" + rs.fqdn + " is live" + (rs.gate ? " and behind your Cloudflare login." : ".")));
+        else if (rs.enabled && rs.ready) remBody.push(note(vm.r.gate ? "cf-ok" : "cf-warn", "Ready. https://" + rs.fqdn + " is live" + (rs.gate ? " and behind your Cloudflare login." : ".")));
+        else if (rs.enabled && rs.connected && !rs.dns) remBody.push(note("", "Connected. Waiting for " + rs.fqdn + " to spread across the internet. This usually takes under a minute. This turns green when the link is ready."));
+        else if (rs.enabled && rs.connected) remBody.push(note("", "Connected. Checking that the Cloudflare login answers..."));
         else if (rs.enabled) remBody.push(note("cf-warn", "Not connected yet."));
         var rows = [
           row("Domain", [zoneSelect(vm.r)]),
@@ -1507,7 +1537,7 @@ case "${1:-install}" in
             print('Dynamic DNS: ' .. (s.enabled and ((s.fqdn or '?') .. '  ' .. (s.error or (s.ip and ('points to ' .. s.ip)) or 'no result yet')) or 'off'))
             local r = s.remote
             if not r.enabled then print('Remote access: off') else
-                print('Remote access: ' .. (r.fqdn or '?') .. '  ' .. (r.error or (r.fetching and 'downloading the tunnel program') or (r.connected and 'connected' or 'not connected')))
+                print('Remote access: ' .. (r.fqdn or '?') .. '  ' .. (r.error or (r.fetching and 'downloading the tunnel program') or (r.ready and 'ready' or (r.connected and (r.dns and 'connected, checking the login' or 'connected, name not visible on the internet yet') or 'not connected'))))
                 print('Cloudflare login first: ' .. tostring(r.gate) .. '   Skip the router password: ' .. tostring(r.auto))
                 if not r.gate then print('WARNING: not protected, anyone on the internet can reach the router login page.') end
             end" ;;
