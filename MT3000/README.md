@@ -174,6 +174,12 @@ sh /etc/custom-mac/custom-mac.sh --update
 ## Remove features you do not use
 Removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control, and hides Data Statistics and Network Storage. The OpenVPN client and QoS stay.
 
+The install removes all of them. Then pick which to keep: on the Add-ons page, each one has its own switch under Trim features. Or on the router, one at a time (names: `mesh ovpnserver zerotier tor contentfilter parental stats storage`):
+```sh
+sh /etc/trim-features/trim-features.sh set mesh off   # keep Mesh (puts it back)
+sh /etc/trim-features/trim-features.sh set mesh on    # remove Mesh again
+```
+
 ```sh
 wget -qO /tmp/tf.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/trim-features.sh && sh /tmp/tf.sh install
 ```

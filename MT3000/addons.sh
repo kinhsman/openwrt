@@ -114,10 +114,21 @@ local function clean(it)
     if not INSTALL_WORDS[word] then return nil end
     local open = str(it.open, 40)
     if open and not open:match("^%w+$") then open = nil end
+    local options
+    if type(it.options) == "table" then
+        for _, o in ipairs(it.options) do
+            if type(o) == "table" and str(o.id, 40) and str(o.label, 80) and o.id:match("^[%w%-]+$") then
+                options = options or {}
+                options[#options + 1] = { id = o.id, label = o.label }
+            end
+        end
+    end
     return {
         id = id, title = title, script = script, app = app, install = word, open = open, core = it.core == true,
         desc = str(it.desc, 300) or "", where = str(it.where, 120) or "",
         confirm_on = str(it.confirm_on, 500), confirm_off = str(it.confirm_off, 500),
+        options = options, options_title = str(it.options_title, 120),
+        option_on = str(it.option_on, 500), option_off = str(it.option_off, 500),
     }
 end
 
@@ -223,7 +234,7 @@ local function tail_of_log()
 end
 
 -- true, or false and what went wrong
-local function run_step(it, kind)
+local function run_step(it, kind, opt, value)
     local cmd
     if kind == "install" then
         local path = fetch_script(it, RUN .. "/dl")
@@ -233,7 +244,8 @@ local function run_step(it, kind)
         -- run a copy, because removing or updating replaces the script that is running
         local copy = RUN .. "/run-" .. it.script
         sh("cp " .. q(it.app) .. " " .. q(copy))
-        cmd = "sh " .. q(copy) .. " " .. (kind == "update" and "--update" or "uninstall")
+        local what = kind == "update" and "--update" or kind == "set" and ("set " .. q(opt) .. " " .. q(value)) or "uninstall"
+        cmd = "sh " .. q(copy) .. " " .. what
     end
     local rc = os.execute("timeout 900 " .. cmd .. " >>" .. q(LOG) .. " 2>&1 </dev/null")
     if not okres(rc) then
@@ -245,8 +257,8 @@ local function run_step(it, kind)
     return true
 end
 
-local VERB = { install = "Installing", uninstall = "Removing", update = "Updating" }
-local DONE = { install = "is installed.", uninstall = "is removed.", update = "is up to date." }
+local VERB = { install = "Installing", uninstall = "Removing", update = "Updating", set = "Changing" }
+local DONE = { install = "is installed.", uninstall = "is removed.", update = "is up to date.", set = "is changed." }
 
 local function job()
     local plan = read_json(PLAN)
@@ -263,7 +275,7 @@ local function job()
         j.label = (VERB[stp.kind] or "Working on") .. " " .. (it and it.title or stp.id) .. "..."
         save()
         if it then
-            local ok, why = run_step(it, stp.kind)
+            local ok, why = run_step(it, stp.kind, stp.opt, stp.value)
             if ok then done_titles[#done_titles + 1] = it.title
             else j.failures[#j.failures + 1] = it.title .. ": " .. why end
         end
@@ -285,6 +297,19 @@ local function job()
     save()
     unlock("job")
     scan(false)
+end
+
+-- an add-on with options says which are picked: "name on" or "name off" per line
+local function picks(it)
+    if not it.options then return nil end
+    local p = io.popen("timeout 10 sh " .. q(it.app) .. " list 2>/dev/null")
+    local text = p and p:read("*a") or ""
+    if p then p:close() end
+    local on = {}
+    for name, v in text:gmatch("(%S+) (%S+)") do on[name] = (v == "on") end
+    local out = {}
+    for _, o in ipairs(it.options) do out[#out + 1] = { id = o.id, label = o.label, on = on[o.id] == true } end
+    return out
 end
 
 local function alive(pid) return type(pid) == "number" and exists("/proc/" .. pid) end
@@ -332,6 +357,8 @@ function M.get_status()
         items[#items + 1] = {
             id = it.id, title = it.title, desc = it.desc, where = it.where, open = it.open, core = it.core,
             installed = installed, update = update, confirm_on = it.confirm_on, confirm_off = it.confirm_off,
+            options = installed and picks(it) or nil, options_title = it.options_title,
+            option_on = it.option_on, option_off = it.option_off,
         }
     end
     local job_out
@@ -368,6 +395,20 @@ function M.act(args)
         return { error = "Unknown action." }
     end
     local err = start_job({ { id = it.id, kind = kind } })
+    if err then return err end
+    return M.get_status()
+end
+
+function M.option(args)
+    local it = find(tostring(args.id or ""))
+    if not it or not it.options then return { error = "That add-on has no options." } end
+    if not exists(it.app) then return { error = "It is not installed." } end
+    local value = args.value
+    if value ~= "on" and value ~= "off" then return { error = "Unknown value." } end
+    local known
+    for _, o in ipairs(it.options) do if o.id == args.option then known = true end end
+    if not known then return { error = "Unknown option." } end
+    local err = start_job({ { id = it.id, kind = "set", opt = args.option, value = value } })
     if err then return err end
     return M.get_status()
 end
@@ -413,7 +454,10 @@ write_page() {
     ".ao-btns{display:flex;gap:14px;align-items:center}",
     ".ao-list{list-style:none;margin:0;padding:0}",
     ".ao-list>li:first-child{border-top:0}",
-    ".ao-list>li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 15px;border-top:1px solid var(--divider)}",
+    ".ao-opts{flex-basis:100%;margin-top:4px;padding:8px 12px;border-radius:4px;background:rgba(127,127,127,.08)}",
+    ".ao-optt{font-size:12px;margin-bottom:4px;opacity:.8}",
+    ".ao-opt{display:flex;justify-content:space-between;align-items:center;padding:6px 0;color:var(--text-main)}",
+    ".ao-list>li{flex-wrap:wrap;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 15px;border-top:1px solid var(--divider)}",
     ".ao-name{font-weight:600;color:var(--text-main)}.ao-desc{margin-top:2px;line-height:1.4}",
     ".ao-where{font-size:12px;margin-top:2px;opacity:.8}",
     ".ao-badge{margin-left:8px;font-size:11px;font-weight:600;padding:1px 8px;border-radius:4px;background:rgba(245,166,35,.15);color:#b87408}",
@@ -426,6 +470,10 @@ write_page() {
 
   function rpc(method, args) {
     return window.$rpcRequest("call", ["sid", "glinet_addons", method, args || {}]);
+  }
+  function when(sec) {
+    var d = new Date(Date.now() - sec * 1000);
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
   function ago(sec) {
     if (sec < 90) return "just now";
@@ -484,6 +532,16 @@ write_page() {
         var vm = this;
         rpc("scan").then(function (r) { vm.take(r); }).catch(function () {});
       },
+      pick: function (it, o, on) {
+        var vm = this;
+        if (vm.busy) return;
+        var text = (on ? it.option_on : it.option_off) || "";
+        text = text.replace("{label}", o.label);
+        var go = function () {
+          rpc("option", { id: it.id, option: o.id, value: on ? "on" : "off" }).then(function (r) { vm.take(r); }).catch(function () {});
+        };
+        if (text) vm.ask(text, on ? "Remove" : "Put back", go); else go();
+      },
       open: function (it) {
         this.$router.push({ name: it.open });
       }
@@ -505,19 +563,20 @@ write_page() {
         h("div", [
           h("div", { class: "ao-head" }, ["Updates"]),
           h("div", { class: "ao-sub" }, [s.scanning ? "Checking GitHub..." :
-            (s.checked_ago === undefined || s.checked_ago === null ? "Not checked yet" : "Last checked " + ago(s.checked_ago))])
+            (s.checked_ago === undefined || s.checked_ago === null ? "Not checked yet" : "Last checked " + when(s.checked_ago) + " (" + ago(s.checked_ago) + ")")])
         ]),
         h("div", { class: "ao-btns" }, [
           h("span", { class: "ao-link" + (vm.busy || s.scanning ? " ao-off" : ""), on: { click: vm.check } }, ["Check now"]),
-          h("gl-button", {
+          s.updates ? h("gl-button", {
             staticStyle: { margin: "0" },
-            attrs: { type: "primary", size: "small", disabled: vm.busy || !s.updates },
+            attrs: { type: "primary", size: "small", disabled: vm.busy },
             on: { click: vm.updateAll }
-          }, [s.updates ? "Update all (" + s.updates + ")" : "Update all"])
+          }, ["Update all (" + s.updates + ")"]) : null
         ])
       ])];
       if (vm.busy) top.push(note("", (job.label || "Working...") + (job.total > 1 ? " (" + job.step + " of " + job.total + ")" : "")));
-      else if (job && job.state === "ok" && job.age < 180) top.push(note("ao-ok", job.message));
+      else if (job && job.state === "ok" && job.age < 180)
+        top.push(note("ao-ok", job.message + (s.checked_ago === undefined || s.checked_ago === null ? "" : " Last checked " + when(s.checked_ago) + ".")));
       else if (job && job.state === "error" && job.age < 600) top.push(note("ao-bad", job.message));
       if (!vm.busy && s.error) top.push(note("ao-warn", s.error));
       if (!vm.busy && s.updates) top.push(note("ao-warn", s.updates === 1 ? "1 update is available." : s.updates + " updates are available."));
@@ -536,13 +595,28 @@ write_page() {
           attrs: { size: "small", disabled: vm.busy },
           model: { value: it.installed, callback: function (on) { vm.toggle(it, on); } }
         }));
+        var opts = null;
+        if (it.installed && it.options) {
+          opts = h("div", { class: "ao-opts" }, [
+            h("div", { class: "ao-optt" }, [it.options_title || "Options"])
+          ].concat(it.options.map(function (o) {
+            return h("div", { class: "ao-opt", key: o.id }, [
+              h("span", [o.label]),
+              h("gl-switch", {
+                attrs: { size: "small", disabled: vm.busy },
+                model: { value: o.on, callback: function (on) { vm.pick(it, o, on); } }
+              })
+            ]);
+          })));
+        }
         return h("li", { key: it.id }, [
           h("div", [
             h("div", title),
             h("div", { class: "ao-desc" }, [it.desc]),
             it.where ? h("div", { class: "ao-where" }, ["Where: " + it.where]) : null
           ]),
-          h("div", { class: "ao-act" }, act)
+          h("div", { class: "ao-act" }, act),
+          opts
         ]);
       });
       out.push(card([h("ul", { class: "ao-list" }, rows)]));

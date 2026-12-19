@@ -1,26 +1,39 @@
 #!/bin/sh
 # trim-features.sh - GL-MT3000: remove Mesh, OpenVPN Server, ZeroTier, Tor,
 # Content Filter and Parental Control, and hide Data Statistics and Network
-# Storage from the menu.
+# Storage from the menu. Each one can be picked on its own.
 #
-#   sh trim-features.sh check      report only, changes nothing (default)
-#   sh trim-features.sh install    remove, and redo it after firmware upgrades
-#   sh trim-features.sh uninstall  put everything back
-#   sh trim-features.sh --update   get the latest from GitHub and install it again
+#   sh trim-features.sh check             report only, changes nothing (default)
+#   sh trim-features.sh install           remove what is picked (all, at first), and
+#                                         redo it after firmware upgrades
+#   sh trim-features.sh list              each feature and whether it is picked
+#   sh trim-features.sh set mesh on       pick one: remove it now
+#   sh trim-features.sh set mesh off      un-pick one: put it back now
+#   sh trim-features.sh uninstall         put everything back
+#   sh trim-features.sh --update          get the latest from GitHub and install it again
+#
+# Feature names: mesh ovpnserver zerotier tor contentfilter parental stats storage
 #
 # Built against firmware 4.11.4. The OpenVPN client, QoS and the traffic engine
 # that QoS shares with Content Filter are left alone.
 
-# Order matters: packages that depend on others come first.
-PKGS="gl-sdk5-mesh gl-sdk4-ui-mesh prplmesh
-gl-sdk4-ui-ovpnserver gl-sdk4-ovpn-server
-gl-sdk4-ui-zerotierview gl-sdk4-zerotier zerotier
-gl-sdk4-ui-torview gl-sdk4-tor tor-geoip tor
-gl-sdk4-ui-contentprotection
-gl-sdk4-ui-parental-control kmod-gl-sdk4-parental-control"
-SERVICES="gl-mesh zerotier tor parental_control"
-# hidden from the menu only, file name then the label shown in the admin panel
-HIDDEN="flowstatistics:Data_Statistics nasview:Network_Storage"
+FEATURES="mesh ovpnserver zerotier tor contentfilter parental stats storage"
+# Order matters inside a feature: packages that depend on others come first.
+f_label() { case "$1" in
+    mesh) echo "Mesh" ;; ovpnserver) echo "OpenVPN Server" ;; zerotier) echo "ZeroTier" ;;
+    tor) echo "Tor" ;; contentfilter) echo "Content Filter" ;; parental) echo "Parental Control" ;;
+    stats) echo "Data Statistics" ;; storage) echo "Network Storage" ;; esac; }
+f_pkgs() { case "$1" in
+    mesh) echo "gl-sdk5-mesh gl-sdk4-ui-mesh prplmesh" ;;
+    ovpnserver) echo "gl-sdk4-ui-ovpnserver gl-sdk4-ovpn-server" ;;
+    zerotier) echo "gl-sdk4-ui-zerotierview gl-sdk4-zerotier zerotier" ;;
+    tor) echo "gl-sdk4-ui-torview gl-sdk4-tor tor-geoip tor" ;;
+    contentfilter) echo "gl-sdk4-ui-contentprotection" ;;
+    parental) echo "gl-sdk4-ui-parental-control kmod-gl-sdk4-parental-control" ;; esac; }
+f_services() { case "$1" in
+    mesh) echo "gl-mesh" ;; zerotier) echo "zerotier" ;; tor) echo "tor" ;; parental) echo "parental_control" ;; esac; }
+# hidden from the menu only (the file name in the menu folder)
+f_menu() { case "$1" in stats) echo "flowstatistics" ;; storage) echo "nasview" ;; esac; }
 MENU="/usr/share/oui/menu.d"
 ROOT="${ROOT:-}"   # only used for testing
 
@@ -29,48 +42,80 @@ APP="$APP_DIR/trim-features.sh"
 INIT="/etc/init.d/trim-features"
 BOOT_LINK="/etc/rc.d/S99trim-features"
 KEEP_LIST="/lib/upgrade/keep.d/trim-features"
+SEL="$APP_DIR/selected"   # one feature name per line; no file means all of them
 
 installed() { opkg list-installed 2>/dev/null | grep -q "^$1 - "; }
-installed_pkgs() { for p in $PKGS; do installed "$p" && echo "$p"; done; }
+all_pkgs() { for f in $FEATURES; do f_pkgs "$f"; done; }
+
+picked() { if [ -f "$SEL" ]; then grep -qx "$1" "$SEL"; else true; fi; }
+valid() { for f in $FEATURES; do [ "$f" = "$1" ] && return 0; done; return 1; }
+write_sel() { for f in $FEATURES; do [ "$f" = "$1" ] && [ "$2" = off ] && continue; { [ "$f" = "$1" ] && [ "$2" = on ]; } || picked "$f" || continue; echo "$f"; done >"$SEL.new" && mv "$SEL.new" "$SEL"; }
+
+# is any part of this feature still on the router?
+f_present() {
+    for p in $(f_pkgs "$1"); do installed "$p" && return 0; done
+    m="$(f_menu "$1")"
+    [ -n "$m" ] && [ -f "$MENU/$m.json" ] && return 0
+    return 1
+}
 
 show_status() {
-    left="$(installed_pkgs)"
-    if [ -n "$left" ]; then echo "Still installed:"; echo "$left"; else echo "All listed packages removed."; fi
-    for h in $HIDDEN; do
-        label="$(echo "${h#*:}" | tr _ ' ')"
-        if [ -f "$MENU/${h%:*}.json" ]; then echo "$label: in the menu"; else echo "$label: hidden"; fi
+    for f in $FEATURES; do
+        if f_present "$f"; then st="in place"; else st="removed"; fi
+        if picked "$f"; then pk="picked"; else pk="kept"; fi
+        echo "$(f_label "$f"): $st ($pk)"
     done
 }
 
-do_remove() {
-    for s in $SERVICES; do
+list_picks() { for f in $FEATURES; do if picked "$f"; then echo "$f on"; else echo "$f off"; fi; done; }
+
+remove_feature() {
+    f="$1"
+    for s in $(f_services "$f"); do
         [ -x "/etc/init.d/$s" ] || continue
         "/etc/init.d/$s" stop >/dev/null 2>&1
         "/etc/init.d/$s" disable
     done
     # No --force: opkg refuses if something else still needs a package.
-    for p in $(installed_pkgs); do opkg remove "$p"; done
+    for p in $(f_pkgs "$f"); do installed "$p" && opkg remove "$p"; done
+    case "$f" in
+        contentfilter)
+            # The filter engine stays for QoS, so make sure filtering itself is off.
+            if [ "$(uci -q get gl_dpi_content_protection.content_protection.enabled)" = 1 ]; then
+                uci set gl_dpi_content_protection.content_protection.enabled=0
+                uci commit gl_dpi_content_protection
+                /etc/init.d/gl_dpi restart
+            fi ;;
+        tor)
+            # Tor leaves a firewall entry pointing at a file that went with it.
+            if [ -n "$(uci -q get firewall.tor_skip_local)" ] && [ ! -f /etc/firewall.tor.fw3 ]; then
+                uci delete firewall.tor_skip_local
+                uci commit firewall
+            fi ;;
+    esac
+    m="$(f_menu "$f")"
+    [ -n "$m" ] && rm -f "$MENU/$m.json"
+    return 0
+}
 
-    # The filter engine stays for QoS, so make sure filtering itself is off.
-    if [ "$(uci -q get gl_dpi_content_protection.content_protection.enabled)" = 1 ]; then
-        uci set gl_dpi_content_protection.content_protection.enabled=0
-        uci commit gl_dpi_content_protection
-        /etc/init.d/gl_dpi restart
-    fi
-    # Tor leaves a firewall entry pointing at a file that went with it.
-    if [ -n "$(uci -q get firewall.tor_skip_local)" ] && [ ! -f /etc/firewall.tor.fw3 ]; then
-        uci delete firewall.tor_skip_local
-        uci commit firewall
-    fi
-    for h in $HIDDEN; do rm -f "$MENU/${h%:*}.json"; done
+do_remove() {
+    for f in $FEATURES; do picked "$f" && remove_feature "$f"; done
     show_status
-    [ -z "$(installed_pkgs)" ]
+    for f in $FEATURES; do picked "$f" && f_present "$f" && return 1; done
+    return 0
+}
+
+# put one feature back from the firmware's read-only copy in /rom
+restore_feature() {
+    m="$(f_menu "$1")"
+    [ -n "$m" ] && [ -f "/rom$MENU/$m.json" ] && cp "/rom$MENU/$m.json" "$MENU/$m.json"
+    restore_packages "$(f_pkgs "$1")"
 }
 
 # bring removed packages back from the firmware's read-only copy in /rom
 restore_packages() {
     status="$ROOT/usr/lib/opkg/status"
-    for p in $PKGS; do
+    for p in $1; do
         installed "$p" && continue
         list="/rom/usr/lib/opkg/info/$p.list"
         [ -f "$list" ] || continue
@@ -117,7 +162,7 @@ EOF
     chmod +x "$INIT" && ln -sf ../init.d/trim-features "$BOOT_LINK" || exit 1
     # Files listed here survive upgrades. The leading blank line guards against
     # a neighbouring list with no final newline.
-    printf '\n%s\n%s\n%s\n%s\n' "$APP" "$INIT" "$BOOT_LINK" "$KEEP_LIST" >"$KEEP_LIST" || exit 1
+    printf '\n%s\n%s\n%s\n%s\n%s\n' "$APP" "$INIT" "$BOOT_LINK" "$KEEP_LIST" "$SEL" >"$KEEP_LIST" || exit 1
 }
 
 command -v opkg >/dev/null || { echo "opkg not found: run this on the router."; exit 1; }
@@ -145,17 +190,26 @@ self_update() {
 
 case "${1:-check}" in
     check) show_status ;;
+    list) list_picks ;;
     install) install_hook; do_remove ;;
+    set)
+        valid "$2" && { [ "$3" = on ] || [ "$3" = off ]; } || { echo "Usage: sh $0 set <feature> on|off. Features: $FEATURES"; exit 2; }
+        [ -f "$APP" ] || { echo "Turn Trim features on first."; exit 1; }
+        write_sel "$2" "$3" || exit 1
+        if [ "$3" = on ]; then
+            remove_feature "$2"
+            if f_present "$2"; then echo "$(f_label "$2") could not be removed, something else needs it."; exit 1; fi
+            echo "$(f_label "$2") is removed."
+        else
+            restore_feature "$2"
+            echo "$(f_label "$2") is back. Reboot the router to finish."
+        fi ;;
     uninstall)
         # /rom holds the untouched firmware copy of the menu entries.
-        rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST"
+        rm -f "$BOOT_LINK" "$INIT" "$APP" "$KEEP_LIST" "$SEL"
         rmdir "$APP_DIR" 2>/dev/null
-        for h in $HIDDEN; do
-            f="$MENU/${h%:*}.json"
-            [ -f "/rom$f" ] && cp "/rom$f" "$f"
-        done
-        restore_packages
+        for f in $FEATURES; do restore_feature "$f"; done
         echo "Everything is back. Reboot the router to finish." ;;
     --update) self_update || exit 1 ;;
-    *) echo "Usage: sh $0 [check|install|uninstall|--update]"; exit 2 ;;
+    *) echo "Usage: sh $0 [check|list|install|set <feature> on|off|uninstall|--update]"; exit 2 ;;
 esac

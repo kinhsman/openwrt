@@ -69,12 +69,49 @@
   {
     "id": "trim-features",
     "title": "Trim features",
-    "desc": "Remove Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control.",
+    "desc": "Remove features you do not use, and hide menu items. Pick each one below.",
     "where": "Admin menu",
     "script": "trim-features.sh",
     "app": "/etc/trim-features/trim-features.sh",
-    "confirm_on": "This removes Mesh, OpenVPN Server, ZeroTier, Tor, Content Filter and Parental Control from the router. Continue?",
-    "confirm_off": "This puts them back. The router needs a reboot afterwards. Continue?"
+    "confirm_on": "This removes all of the features listed below. Afterwards you can pick which ones to keep. Continue?",
+    "confirm_off": "This puts them back. The router needs a reboot afterwards. Continue?",
+    "options_title": "Remove these (switch off to keep one)",
+    "option_on": "This removes {label} from the router. You can put it back later. Continue?",
+    "option_off": "This puts {label} back. The router needs a reboot afterwards. Continue?",
+    "options": [
+      {
+        "id": "mesh",
+        "label": "Mesh"
+      },
+      {
+        "id": "ovpnserver",
+        "label": "OpenVPN Server"
+      },
+      {
+        "id": "zerotier",
+        "label": "ZeroTier"
+      },
+      {
+        "id": "tor",
+        "label": "Tor"
+      },
+      {
+        "id": "contentfilter",
+        "label": "Content Filter"
+      },
+      {
+        "id": "parental",
+        "label": "Parental Control"
+      },
+      {
+        "id": "stats",
+        "label": "Data Statistics (hide from menu)"
+      },
+      {
+        "id": "storage",
+        "label": "Network Storage (hide from menu)"
+      }
+    ]
   },
   {
     "id": "update-tailscale",
