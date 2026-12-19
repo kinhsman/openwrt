@@ -619,7 +619,10 @@ write_page() {
         h("div", [
           h("div", { class: "ao-head" }, ["Updates"]),
           h("div", { class: "ao-sub" }, [s.scanning ? "Checking GitHub..." :
-            (s.checked_ago === undefined || s.checked_ago === null ? "Not checked yet" : "Last checked " + when(s.checked_ago) + " (" + ago(s.checked_ago) + ")")])
+            (s.checked_ago === undefined || s.checked_ago === null ? "Not checked yet" : "Last checked " + when(s.checked_ago) + " (" + ago(s.checked_ago) + ")")]),
+          h("div", { class: "ao-sub" }, [
+            h("a", { class: "ao-link", attrs: { href: "https://github.com/kinhsman/openwrt/tree/main/MT3000", target: "_blank", rel: "noopener noreferrer" } }, ["View all add-ons on GitHub"])
+          ])
         ]),
         h("div", { class: "ao-btns" }, [
           h("span", { class: "ao-link" + (vm.busy || s.scanning ? " ao-off" : ""), on: { click: vm.check } }, ["Check now"]),
