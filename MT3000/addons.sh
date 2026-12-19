@@ -268,6 +268,7 @@ local function job()
             else j.failures[#j.failures + 1] = it.title .. ": " .. why end
         end
     end
+    sh("rm -rf " .. q(RUN .. "/dl") .. " " .. q(RUN .. "/run-*.sh"))
     j.finished = os.time()
     if #j.failures == 0 then
         j.state = "ok"
