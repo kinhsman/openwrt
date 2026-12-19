@@ -22,7 +22,7 @@ The firmware puts back some of its own files. The add-ons fix them again by them
 
 - The Add-ons page comes back first and shows a progress card.
 - The heavy ones go one at a time: Remove GoodCloud, Trim features, then the Tailscale updater. The rest show **Waiting for its turn**.
-- The Tailscale step waits until the router is quiet. Tailscale is down for about 1 to 2 minutes while it switches.
+- The Tailscale step waits until the router is quiet. Tailscale is down for about 3 minutes while it switches. The Cloudflare remote page drops with it.
 - Changes are paused until all are done. About 10 minutes in all.
 - The card disappears 90 seconds after the last one finishes.
 - Use the router's LAN address during this time. Tailscale and Cloudflare come back last.
