@@ -73,9 +73,9 @@
   },
   {
     "id": "system-theme",
-    "title": "System theme",
-    "desc": "The admin panel follows light or dark mode of your phone or computer.",
-    "where": "Admin panel theme",
+    "title": "UI fixes",
+    "desc": "Dark mode follows your phone or computer. A Home Screen icon for iOS.",
+    "where": "Admin panel look",
     "script": "system-theme.sh",
     "app": "/etc/system-theme/system-theme.sh",
     "icon": "theme"

@@ -43,7 +43,7 @@ After any install or undo, reload the admin panel (Ctrl+F5, or Cmd+Shift+R on a 
 | [Tailscale updater](#tailscale-updater) | Update Tailscale, and stop a restart from rebooting the router |
 | [Custom WAN MAC](#custom-wan-mac) | Type your own MAC address |
 | [Trim features](#trim-features) | Remove menus and services you do not use |
-| [System theme](#system-theme) | Default theme follows your phone or computer |
+| [UI fixes](#ui-fixes) | Dark mode follows your phone. Home Screen icon for iOS |
 | [Terminal](#terminal) | A shell window in the admin panel |
 | [Remove GoodCloud](#remove-goodcloud) | Remove the cloud and AstroWarp parts |
 
@@ -348,11 +348,10 @@ sh /etc/trim-features/trim-features.sh --update
 
 ---
 
-## System theme
+## UI fixes
 
-The admin panel's **Default** theme stays light. It switches to the firmware's Dark colours when your phone or computer is in dark mode.
-
-Classic and Dark in the theme menu are unchanged.
+- The admin panel's **Default** theme stays light. It switches to the firmware's Dark colours when your phone or computer is in dark mode. Classic and Dark in the theme menu are unchanged.
+- A Home Screen icon for iOS: a white router on a dark tile. Add the page to your Home Screen again to see it.
 
 <details>
 <summary><b>Commands</b></summary>
