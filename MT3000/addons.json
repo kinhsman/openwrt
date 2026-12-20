@@ -2,7 +2,8 @@
   {
     "id": "cloudflare-integration",
     "title": "Cloudflare Integration",
-    "desc": "Dynamic DNS, and remote access to this admin page through a Cloudflare tunnel.",
+    "desc": "Use your Cloudflare domain with this router.",
+    "points": ["Dynamic DNS: keep a name pointed at this router", "Remote access: reach this admin page from anywhere, through a Cloudflare tunnel"],
     "where": "Applications > Cloudflare Integration",
     "script": "cloudflare-integration.sh",
     "app": "/etc/cloudflare/cloudflare-integration.sh",
@@ -74,7 +75,8 @@
   {
     "id": "system-theme",
     "title": "UI fixes",
-    "desc": "Dark mode follows your phone or computer. A Home Screen icon for iOS.",
+    "desc": "Small fixes to how the admin panel looks.",
+    "points": ["Dark mode follows your phone or computer", "A Home Screen icon for iOS"],
     "where": "Admin panel look",
     "script": "system-theme.sh",
     "app": "/etc/system-theme/system-theme.sh",
@@ -83,7 +85,8 @@
   {
     "id": "trim-features",
     "title": "Trim features",
-    "desc": "Remove features you do not use, and hide menu items. Pick each one below.",
+    "desc": "Slim down the admin panel. Pick each one below.",
+    "points": ["Remove features you do not use", "Hide menu items"],
     "where": "Admin menu",
     "script": "trim-features.sh",
     "app": "/etc/trim-features/trim-features.sh",
@@ -131,7 +134,8 @@
   {
     "id": "remove-goodcloud",
     "title": "Remove GoodCloud",
-    "desc": "Removes the cloud, remote terminal and AstroWarp parts, and hides the cloud button.",
+    "desc": "Takes GoodCloud off this router.",
+    "points": ["Removes the cloud, remote terminal and AstroWarp parts", "Hides the cloud button"],
     "where": "Runs in the background",
     "script": "remove-goodcloud.sh",
     "dir": "scripts",

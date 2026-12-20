@@ -136,6 +136,15 @@ local function clean(it)
     if not INSTALL_WORDS[word] then return nil end
     local open = str(it.open, 40)
     if open and not open:match("^[%w%-]+$") then open = nil end
+    local points
+    if type(it.points) == "table" then
+        for _, t in ipairs(it.points) do
+            if str(t, 140) and #(points or {}) < 8 then
+                points = points or {}
+                points[#points + 1] = t
+            end
+        end
+    end
     local options
     if type(it.options) == "table" then
         for _, o in ipairs(it.options) do
@@ -147,7 +156,7 @@ local function clean(it)
     end
     return {
         id = id, title = title, script = script, app = app, install = word, open = open, core = it.core == true,
-        desc = str(it.desc, 300) or "", where = str(it.where, 120) or "",
+        desc = str(it.desc, 300) or "", points = points, where = str(it.where, 120) or "",
         confirm_on = str(it.confirm_on, 500), confirm_off = str(it.confirm_off, 500),
         options = options, options_title = str(it.options_title, 120),
         icon = (str(it.icon, 30) or ""):match("^[%w%-]+$"),
@@ -462,7 +471,7 @@ function M.get_status()
         local update = installed and ((st.items or {})[it.id] or {}).update == true
         if update then updates = updates + 1 end
         items[#items + 1] = {
-            id = it.id, title = it.title, desc = it.desc, where = it.where, open = it.open, core = it.core, icon = it.icon,
+            id = it.id, title = it.title, desc = it.desc, points = it.points, where = it.where, open = it.open, core = it.core, icon = it.icon,
             installed = installed, update = update, confirm_on = it.confirm_on, confirm_off = it.confirm_off,
             options = installed and picks(it) or nil, options_title = it.options_title,
             option_on = it.option_on, option_off = it.option_off, reapply = rstate[it.id],
@@ -571,6 +580,7 @@ write_page() {
     ".ao-opt{display:flex;justify-content:space-between;align-items:center;padding:6px 0;color:var(--text-main)}",
     ".ao-list>li{flex-wrap:wrap;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 15px;border-top:1px solid var(--divider)}",
     ".ao-name{font-weight:600;color:var(--text-main)}.ao-desc{margin-top:2px;line-height:1.4}",
+    ".ao-list .ao-pts{margin:4px 0 0;padding:0 0 0 18px;list-style:disc}.ao-list .ao-pts>li{display:list-item;border:0;padding:1px 0;gap:0;line-height:1.4}",
     ".ao-where{font-size:12px;margin-top:2px;opacity:.8}",
     ".ao-badge{margin-left:8px;font-size:11px;font-weight:600;padding:1px 8px;border-radius:4px;background:rgba(245,166,35,.15);color:#b87408}",
     ".ao-act{display:flex;align-items:center;gap:14px;flex:none}",
@@ -788,6 +798,7 @@ write_page() {
             h("div", [
               h("div", title),
               h("div", { class: "ao-desc" }, [it.desc]),
+              it.points && it.points.length ? h("ul", { class: "ao-pts" }, it.points.map(function (t) { return h("li", { key: t }, [t]); })) : null,
               it.where ? h("div", { class: "ao-where" }, ["Where: " + it.where]) : null
             ])
           ]),
