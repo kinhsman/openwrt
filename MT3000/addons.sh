@@ -102,14 +102,15 @@ local function locked(name) return exists(RUN .. "/" .. name .. ".lock") end
 ----------------------------------------------------------------------------
 -- where the files come from. GitHub serves its "main" copy from a cache that can
 -- be 5 minutes old. A file asked for by the exact commit is always the current one,
--- so ask GitHub for the latest commit first (one small call), and fall back to
+-- so ask GitHub for the latest commit first (one small call, with a new address
+-- each time because GitHub keeps the plain one for a minute), and fall back to
 -- "main" if that fails.
 local BASE
 local function get_base()
     if BASE then return BASE end
     BASE = os.getenv("ADDONS_RAW")                  -- tests only
     if not BASE then
-        local p = io.popen(CURL .. " -fsS -m 15 -H 'Accept: application/vnd.github.sha' https://api.github.com/repos/kinhsman/openwrt/commits/main 2>/dev/null")
+        local p = io.popen(CURL .. " -fsS -m 15 -H 'Accept: application/vnd.github.sha' -H 'Cache-Control: no-cache' 'https://api.github.com/repos/kinhsman/openwrt/commits/main?t=" .. os.time() .. "' 2>/dev/null")
         local sha = p and p:read("*a") or ""
         if p then p:close() end
         sha = sha:match("^(%x+)%s*$")
