@@ -802,6 +802,18 @@ write_page() {
 JS
 }
 
+# The picture iOS shows when the admin page is added to the Home Screen.
+# It sits inside the page itself, so no login stops it from loading.
+HOME_HTML="/www/gl_home.html"
+ICON_B64="iVBORw0KGgoAAAANSUhEUgAAALQAAAC0BAMAAADP4xsBAAAAGFBMVEX////7+/vr7Oy1trh7fYFXWV46PUIrLjTlLtPUAAAC6UlEQVR42u3asXLTQBAG4P/OKei4yC8gmZImmYQuTQa/AbwL78TAE9BCBcYuabBUUmBHPIB1NDh2Bu/e7mqYYSZ71cWSv1mff92d5IQ3+FctwmmnnXbaaaeddtppp5122mmnHwf9/avGIM4+O/Xiz3f4dSuWqbNPVr0AFvKiqbNP0cMK2HVSmTz7FJ0BQE4DQK9JSC+lsyYhAQBaKb0FgCSkY9p/TknrAIRaOiA19zlPjVwUXzJJSwdoqh6EERk6VdWVIiIZABoxHbR00tGtInu1mI5p/55yawEERdWK9PX7UoQXetLRATpalr6hU9IzcUTy/elCOujopKXbUfMeRccE4E6cvVpTdS2dVunsUauMOH109jh6EHyPuVPTM+HKO9DZo2hp+pjssbS0ah0dIZv7WnJKpasWpq+js0ducYTpY7JH0rUofbljCOr1RvQ9DveLtIKOovRl5lsk6SCnk6XqdYlem6oWrbzMvMfsr5OUDrDQpfSx2aMPNPu3ctnrAZyracmWkt5KsnSQ0slGrwXZ09NRkL5+f57y9j/J6AAbzaePW3NZugGQ+2L2KgNdFadVPnsMXU4fn70S3Rq3kjwdiytvx2aPe/ZUTB+fvRJdrJqhw1//H5IXa/EDi0OcZlep+Fgrf1hC37bb9nUqDchniwxg87401jujDGxWBXrRW+m84OlsLhrY9Cy96+10XrH0FiNay9LtGHrL0v0YOjutofHof4Y4Y45NXz79siz0bXSc15jfdWzfOCDTGoiXfN9Iz44eSFB9I10fHaf6RjrhsGJT/f8v1/3RxUv1jXSHwx6H6hvp9dHdDNU30psOGJZ8n2uTmwd/fjqeI3+c54/f+P7DdiOeQzZvy33/2dhMpzFWcFpDN2PoiqWrMXTD0pMRIxIuWDrc2ulp4i+ZZ+ayw1Xhapxcmou+KF3oL4z29FVhvgbC7IlhK1w9n5dvpBGur31Sddppp5122mmnnXbaaaeddvpP+w2+6PShWh8tcAAAAABJRU5ErkJggg=="
+home_icon() {
+    [ -f "$HOME_HTML" ] || return 0
+    tag="<link rel=\"apple-touch-icon\" href=\"data:image/png;base64,$ICON_B64\">"
+    grep -qF "$tag" "$HOME_HTML" && return 0
+    sed -i 's#<link rel="apple-touch-icon"[^>]*>##g' "$HOME_HTML"
+    sed -i "s#</head>#$tag</head>#" "$HOME_HTML"
+}
+
 install_all() {
     [ -d /usr/lib/oui-httpd/rpc ] && [ -d /usr/share/oui/menu.d ] ||
         { echo "This needs a GL.iNet router on firmware 4.x."; return 1; }
@@ -817,6 +829,7 @@ EOF
 
     write_page && gzip -9 -c /tmp/glinet-addons-page.js >"$PAGE.new" && chmod 644 "$PAGE.new" && mv "$PAGE.new" "$PAGE"
     rm -f /tmp/glinet-addons-page.js
+    home_icon
     cat >"$MENU" <<'EOF'
 {"index":10,"view":"addons","title":"Add-ons","level":2,"parent":"applications","parent_icon":"application","parent_index":55,"show_mode":["router","wds","relay","mesh","ap"]}
 EOF
@@ -876,6 +889,7 @@ case "${1:-install}" in
             print(s.updates .. ' update(s) waiting. ' .. (s.check_error or ''))" ;;
     uninstall)
         sed -i '/# glinet-addons$/d' "$CRON" 2>/dev/null && /etc/init.d/cron restart
+        sed -i 's#<link rel="apple-touch-icon"[^>]*>##g' "$HOME_HTML" 2>/dev/null
         rm -f "$PAGE" "$MENU" "$RPC" "$BOOT_LINK" "$OLD_BOOT_LINK" "$INIT" "$KEEP_LIST" "$CORE" "$MANIFEST" "$APP"
         rm -rf "$RUN"
         rmdir "$APP_DIR" 2>/dev/null
