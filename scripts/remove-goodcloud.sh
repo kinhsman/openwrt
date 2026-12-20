@@ -131,7 +131,8 @@ do_install() {
     mkdir -p "$ROOT$APP_DIR" "$ROOT/etc/init.d" "$ROOT/etc/rc.d" "$ROOT/lib/upgrade/keep.d" || exit 1
     [ "$0" -ef "$ROOT$APP" ] || cp "$0" "$ROOT$APP" || exit 1
 
-    # Runs late in every boot. Waits for the firmware to settle, retries in case
+    # Runs late in every boot. Stops the cloud programs at once, waits for the
+    # firmware to settle, retries in case
     # opkg is busy, repairs the keep list and logs to "logread -e remove-goodcloud".
     cat >"$ROOT$INIT" <<EOF
 #!/bin/sh /etc/rc.common
@@ -154,6 +155,11 @@ end_turn() {
 boot() {
     mkdir -p /tmp/addons-boot.q; : >/tmp/addons-boot.q/remove-goodcloud
     (
+        # Stop the cloud programs at once. The firmware starts them again after
+        # an upgrade, and the full removal below only runs a minute or more later.
+        for s in $SERVICES; do
+            [ -x "/etc/init.d/\$s" ] && "/etc/init.d/\$s" stop
+        done
         for try in 1 2 3 4 5 6 7 8; do
             sleep 60
             wait_turn

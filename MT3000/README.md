@@ -410,6 +410,12 @@ Removes the cloud, remote terminal and AstroWarp parts, and hides the cloud butt
 
 It is on the Add-ons page. It also puts itself back after a firmware upgrade, when the firmware brings those parts back.
 
+**GL.iNet's November 2026 incident:** attackers used GoodCloud to run commands on routers. With these parts gone, that path is closed on your router.
+
+- At every boot it stops the cloud programs first, then removes them.
+- It does not clean an infected router. Check it, and reinstall with "Keep settings" off if it shows any sign.
+- Still install GL.iNet's security firmware: 4.11.4 or newer for the GL-MT3000.
+
 <details>
 <summary><b>Commands</b></summary>
 
