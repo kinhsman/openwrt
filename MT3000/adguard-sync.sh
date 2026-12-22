@@ -68,6 +68,9 @@ local OUT = "/tmp/adguard-sync.json"
 local LOCK = "/tmp/adguard-sync.lock"
 local TMP = "/tmp/adguard-sync."
 local ERRFILE = "/tmp/adguard-sync.err"
+-- GL's build of AdGuard Home checks every API call for GL's own login: an Admin-Token cookie whose file
+-- /tmp/gl_token_<token> holds the time it was made (4 bytes). A run makes its own token and removes it at the end.
+local GL_TOKEN = "/tmp/gl_token_"
 local CRONTAB = "/etc/crontabs/root"
 local EVERY = { 5, 15, 30, 60, 180, 360, 720, 1440 }
 
@@ -299,7 +302,23 @@ end
 
 ---------------------------------------------------------------- the engine
 
-local SRC, COPY_UP, INSECURE = "", false, false
+local SRC, COPY_UP, INSECURE, TOKEN = "", false, false, nil
+
+-- a token for this router's AdGuard, good for an hour from now
+local function make_token()
+    local f = io.open("/dev/urandom", "rb")
+    local raw = f and f:read(16) or tostring(os.time()) .. tostring(math.random())
+    if f then f:close() end
+    local tok = "agsync" .. raw:gsub(".", function(c) return string.format("%02x", c:byte()) end)
+    local t = os.time()
+    os.execute("umask 077; : > " .. GL_TOKEN .. tok)
+    -- AdGuard reads the time in the router's own byte order; the MT3000 is little-endian
+    writefile(GL_TOKEN .. tok, string.char(t % 256, math.floor(t / 256) % 256, math.floor(t / 65536) % 256, math.floor(t / 16777216) % 256))
+    TOKEN = tok
+end
+local function drop_token()
+    if TOKEN then os.remove(GL_TOKEN .. TOKEN); TOKEN = nil end
+end
 
 local LABEL = {
     filters = "Block lists", rules = "Custom rules", dns = "DNS settings", rewrites = "DNS rewrites", blocked = "Blocked services",
@@ -315,7 +334,8 @@ local SELF = { "127.0.0.1", "::1" }
 local function call(src, method, path, body)
     -- reads answer fast or not at all; a change can take longer (adding a block list downloads it)
     local cmd = "curl -sS --connect-timeout 5 -m " .. (method == "GET" and 15 or 90) .. " -o " .. TMP .. "body -w '%{http_code}' -X " .. method
-    if src then cmd = cmd .. " -K " .. TMP .. "curl" .. (INSECURE and " -k" or "") end
+    if src then cmd = cmd .. " -K " .. TMP .. "curl" .. (INSECURE and " -k" or "")
+    elseif TOKEN then cmd = cmd .. " -b Admin-Token=" .. TOKEN end
     if body ~= nil then
         writefile(TMP .. "req", jencode(body))
         cmd = cmd .. " -H 'Content-Type: application/json' --data-binary @" .. TMP .. "req"
@@ -650,6 +670,7 @@ local what, res
 
 local function finish(msg, code)
     os.remove(TMP .. "curl"); os.remove(TMP .. "req"); os.remove(TMP .. "curlerr")
+    drop_token()
     if msg then res.message = msg end
     if #errors > 0 then res.errors = slice(errors, 1, 12) end
     if res.ok then res.last_ok = res.at end
@@ -698,7 +719,11 @@ local function main()
     -- is this router's AdGuard there?
     local lr = read_all(false)
     res["local"] = O({ running = not lr.error, version = lr.status and lr.status.version })
-    if lr.error then finish("This router's AdGuard Home is not answering. Turn it on first.", 1) end
+    if lr.error then
+        res["local"].error = lr.error
+        finish(lr.error:find("^Could not reach it") and "This router's AdGuard Home is not answering. Turn it on first."
+            or "This router's AdGuard Home: " .. lr.error, 1)
+    end
 
     -- is the source there?
     local sr = read_all(true)
@@ -763,6 +788,7 @@ local function run(w)
     if not isobj(old) then old = O() end
     res = O({ at = os.time(), what = what, ok = false, last_copy = old.last_copy, last_ok = old.last_ok })
     if not lock(trim(sh("echo $PPID"))) then print("A sync is already running.") os.exit(1) end
+    make_token()
     -- anything unexpected still ends the run cleanly: the lock goes and the panel shows what happened
     local good, e = xpcall(main, debug.traceback)
     if not good then
@@ -1074,8 +1100,9 @@ write_panel() {
         var health = [];
         if (vm.working || s.busy) health.push(h("div", { staticClass: "ags-note" }, [h("span", { staticClass: "ags-spin" }), "Working..."]));
         if (R && R.at) {
-          var src = R.source || {};
-          health.push(row("Other AdGuard", src.ok ? "Version " + src.version : (src.error || R.message || ""), badge(src.ok ? "Reachable" : "Not reachable", src.ok ? "ok" : "bad")));
+          var src = R.source || {}, here = R.local || {};
+          if (R.local && !here.running) health.push(row("This router's AdGuard", R.message || "", badge("Not answering", "bad")));
+          if (R.source) health.push(row("Other AdGuard", src.ok ? "Version " + src.version : (src.error || R.message || ""), badge(src.ok ? "Reachable" : "Not reachable", src.ok ? "ok" : "bad")));
           if (src.ok && R.same != null) {
             var dets = R.details && R.details.length ? R.details.map(function (x) { return h("div", [x.part + ": " + x.what]); }) : (R.differ || []).join(", ");
             health.push(row("Match", R.same ? "Everything that is synced is the same" : dets, badge(R.same ? "Same" : "Different", R.same ? "ok" : s.mode === "replica" ? "bad" : "")));
