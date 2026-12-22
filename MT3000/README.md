@@ -36,7 +36,7 @@ After any install or undo, reload the admin panel (Ctrl+F5, or Cmd+Shift+R on a 
 | Add-on | What it does |
 | --- | --- |
 | [Cloudflare Integration](#cloudflare-integration) | Dynamic DNS, and remote access to the admin page |
-| [AdGuard sync](#adguard-sync) | Copy settings from another AdGuard Home |
+| [AdGuard sync](#adguard-sync) | Sync settings from another AdGuard Home |
 | [Live traffic chart](#live-traffic-chart) | Last 3 minutes of speed, on the Internet page |
 | [Network history](#network-history) | Latency and loss over time, on the Network Quality page |
 | [Speedtest button](#speedtest-button) | Test each internet connection |
@@ -126,13 +126,16 @@ The script was once called `cloudflare-ddns.sh`. That name still works and forwa
 
 ## AdGuard sync
 
-Copy settings from another AdGuard Home. Adds a box to **Applications > AdGuard Home**.
+Sync settings from another AdGuard Home. Adds a box to **Applications > AdGuard Home**.
 
-- Type the other AdGuard's address and login. Press **Save and sync**. Optional hourly repeat.
-- Copies DNS servers and names, and shortcuts (DNS rewrites).
-- Copies custom blocking rules only if you turn that on.
-- Blocklists on this router are left alone.
-- Each change is checked first. It is undone if DNS stops working.
+- Type the other AdGuard's address (like `http://192.168.1.2:3000`) and login. Press **Save**.
+- Pick **Keep an exact copy** (syncs every 5 minutes to once a day) or **Sync once, then edit freely**.
+- Syncs block and allow lists, custom rules, DNS settings, rewrites, blocked services, browsing security, parental control, safe search, access lists, clients, and query log and statistics settings.
+- DHCP, certificates, ports, the login and the protection switch stay this router's own. So do the upstream DNS servers, unless you turn that on.
+- The health card shows whether the other AdGuard answers, what differs, the last sync, the last check, and whether lookups work.
+- A sync that breaks lookups is undone. **Restore my old settings** puts back what the router had before its first sync.
+- Each run is in the system log: `logread -e adguard-sync`.
+- Same sync engine as the travel router's (`ag-sync.uc` in nucbox-travel-router), written in Lua for this firmware.
 
 <details>
 <summary><b>Commands</b></summary>
@@ -141,7 +144,7 @@ Install:
 ```sh
 wget -qO /tmp/as.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/adguard-sync.sh && sh /tmp/as.sh
 ```
-Undo (removes the box, puts AdGuard's earlier settings back):
+Undo (removes the box, puts back AdGuard's settings from before the first sync):
 ```sh
 sh /etc/adguard-sync/adguard-sync.sh uninstall
 ```

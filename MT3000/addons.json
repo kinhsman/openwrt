@@ -55,7 +55,7 @@
   {
     "id": "adguard-sync",
     "title": "AdGuard sync",
-    "desc": "Copy settings from another AdGuard Home.",
+    "desc": "Sync settings from another AdGuard Home.",
     "where": "AdGuard Home page",
     "script": "adguard-sync.sh",
     "app": "/etc/adguard-sync/adguard-sync.sh",
