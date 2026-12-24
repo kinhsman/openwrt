@@ -42,6 +42,11 @@ After any install or undo, reload the admin panel (Ctrl+F5, or Cmd+Shift+R on a 
 | [Speedtest button](#speedtest-button) | Test each internet connection |
 | [Tailscale updater](#tailscale-updater) | Update Tailscale, and stop a restart from rebooting the router |
 | [Custom WAN MAC](#custom-wan-mac) | Type your own MAC address |
+| [Data usage](#data-usage) | Data used per connection this month, with limits |
+| [Tethering fix](#tethering-fix) | Devices behind the router look like the phone itself |
+| [VPN watchdog](#vpn-watchdog) | Restart a VPN tunnel that has gone quiet |
+| [Countries that skip the VPN](#countries-that-skip-the-vpn) | Local sites go straight out, the rest stays on the VPN |
+| [Wake on LAN](#wake-on-lan) | A command that wakes a computer |
 | [Trim features](#trim-features) | Remove menus and services you do not use |
 | [UI fixes](#ui-fixes) | Dark mode follows your phone. Home Screen icon for iOS |
 | [Terminal](#terminal) | A shell window in the admin panel |
@@ -307,6 +312,165 @@ sh /etc/custom-mac/custom-mac.sh uninstall
 Update:
 ```sh
 sh /etc/custom-mac/custom-mac.sh --update
+```
+</details>
+
+---
+
+## Data usage
+
+A card on the Internet page: what each connection used this month.
+
+- Set a limit in GB per connection, and the day the month starts again. Press **Limits** on the card.
+- Warns at 80% and 100%, on the card and in the system log. It only warns.
+- Counts from the moment you install it. 1 GB is 1,000,000,000 bytes.
+- Saved to flash every 15 minutes and on a restart. A power cut can lose up to 15 minutes.
+
+<details>
+<summary><b>Commands</b></summary>
+
+Install:
+```sh
+wget -qO /tmp/data-usage.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/data-usage.sh && sh /tmp/data-usage.sh install
+```
+Set a limit, or the day the count starts again:
+```sh
+sh /etc/data-usage/data-usage.sh limit phone 20
+sh /etc/data-usage/data-usage.sh day 4
+```
+Undo:
+```sh
+sh /etc/data-usage/data-usage.sh uninstall
+```
+Update:
+```sh
+sh /etc/data-usage/data-usage.sh --update
+```
+</details>
+
+---
+
+## Tethering fix
+
+Some phone plans treat tethered devices differently. This sets the TTL of outgoing traffic to 65 (and the IPv6 hop limit), so it leaves the phone at 64, like the phone's own traffic.
+
+- On for a USB phone and a modem. Switch it on for the repeater when that is a phone's hotspot.
+- Check your plan's rules on tethering.
+
+<details>
+<summary><b>Commands</b></summary>
+
+Install:
+```sh
+wget -qO /tmp/tether-fix.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/tether-fix.sh && sh /tmp/tether-fix.sh install
+```
+Pick the connections (phone, wifi, wired):
+```sh
+sh /etc/tether-fix/tether-fix.sh set wifi on
+```
+Undo:
+```sh
+sh /etc/tether-fix/tether-fix.sh uninstall
+```
+Update:
+```sh
+sh /etc/tether-fix/tether-fix.sh --update
+```
+</details>
+
+---
+
+## VPN watchdog
+
+Looks at every WireGuard and AmneziaWG tunnel once a minute.
+
+- No handshake for 4 minutes: it restarts that tunnel, and nothing else.
+- Waits 5 minutes between two restarts of the same tunnel.
+- Leaves the tunnel alone when the internet itself is down.
+- If you set up more than one server for a tunnel, GL.iNet may move to the next one.
+
+<details>
+<summary><b>Commands</b></summary>
+
+Install:
+```sh
+wget -qO /tmp/vpn-watchdog.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/vpn-watchdog.sh && sh /tmp/vpn-watchdog.sh install
+```
+See the tunnels now:
+```sh
+sh /etc/vpn-watchdog/vpn-watchdog.sh check
+```
+Undo:
+```sh
+sh /etc/vpn-watchdog/vpn-watchdog.sh uninstall
+```
+Update:
+```sh
+sh /etc/vpn-watchdog/vpn-watchdog.sh --update
+```
+</details>
+
+---
+
+## Countries that skip the VPN
+
+For devices in your VPN rules: sites in the countries you pick go straight out, everything else stays on the VPN.
+
+- Uses GL.iNet's own address list on each VPN rule. A rule that already has a list is left alone.
+- Works for all VPN rules, also ones that are off now.
+- A fresh list every night, from ipdeny.com. The tunnels stay up while it changes.
+- IPv4 only. It goes by where a server's address is registered, so a foreign site with a local server also skips the VPN.
+- A new VPN rule picks up the list the next night, or at once with `refresh`.
+
+<details>
+<summary><b>Commands</b></summary>
+
+Install:
+```sh
+wget -qO /tmp/country-lists.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/country-lists.sh && sh /tmp/country-lists.sh install
+```
+Pick a country (any two-letter code), or get fresh lists now:
+```sh
+sh /etc/country-lists/country-lists.sh set vn on
+sh /etc/country-lists/country-lists.sh refresh
+```
+Undo:
+```sh
+sh /etc/country-lists/country-lists.sh uninstall
+```
+Update:
+```sh
+sh /etc/country-lists/country-lists.sh --update
+```
+</details>
+
+---
+
+## Wake on LAN
+
+Wakes a computer on the LAN from the terminal.
+
+```sh
+wol add nas aa:bb:cc:dd:ee:ff
+wol nas
+```
+
+The computer must have Wake on LAN switched on, and be on the main LAN.
+
+<details>
+<summary><b>Commands</b></summary>
+
+Install:
+```sh
+wget -qO /tmp/wake-on-lan.sh https://raw.githubusercontent.com/kinhsman/openwrt/main/MT3000/wake-on-lan.sh && sh /tmp/wake-on-lan.sh install
+```
+Undo:
+```sh
+sh /etc/wake-on-lan/wake-on-lan.sh uninstall
+```
+Update:
+```sh
+sh /etc/wake-on-lan/wake-on-lan.sh --update
 ```
 </details>
 

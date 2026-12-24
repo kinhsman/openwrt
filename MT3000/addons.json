@@ -73,6 +73,96 @@
     "icon": "network"
   },
   {
+    "id": "data-usage",
+    "title": "Data usage",
+    "desc": "Counts what each connection used this month.",
+    "points": ["Set a limit in GB for each connection", "Warns at 80% and 100%. It never stops a connection"],
+    "where": "Internet page",
+    "script": "data-usage.sh",
+    "app": "/etc/data-usage/data-usage.sh",
+    "open": "internet",
+    "confirm_off": "This removes the card and the numbers counted so far. Continue?",
+    "icon": "chart"
+  },
+  {
+    "id": "tether-fix",
+    "title": "Tethering fix",
+    "desc": "Devices behind the router look like the phone itself.",
+    "where": "Runs in the background",
+    "script": "tether-fix.sh",
+    "app": "/etc/tether-fix/tether-fix.sh",
+    "options_title": "Use it on",
+    "options": [
+      {
+        "id": "phone",
+        "label": "USB phone and modem"
+      },
+      {
+        "id": "wifi",
+        "label": "Repeater (a phone's hotspot over Wi-Fi)"
+      },
+      {
+        "id": "wired",
+        "label": "Ethernet"
+      }
+    ],
+    "icon": "pulse"
+  },
+  {
+    "id": "vpn-watchdog",
+    "title": "VPN watchdog",
+    "desc": "Restarts a WireGuard or AmneziaWG tunnel that has gone quiet.",
+    "points": ["Only that tunnel, never the whole network"],
+    "where": "Runs in the background",
+    "script": "vpn-watchdog.sh",
+    "app": "/etc/vpn-watchdog/vpn-watchdog.sh",
+    "icon": "network"
+  },
+  {
+    "id": "country-lists",
+    "title": "Countries that skip the VPN",
+    "desc": "Sites in the countries you pick go straight out. The rest stays on the VPN.",
+    "where": "VPN rules",
+    "script": "country-lists.sh",
+    "app": "/etc/country-lists/country-lists.sh",
+    "options_title": "Skip the VPN for",
+    "option_on": "{label} will go around the VPN, with your normal address. Connections on the VPN may drop for a moment. Continue?",
+    "options": [
+      {
+        "id": "vn",
+        "label": "Vietnam"
+      },
+      {
+        "id": "sg",
+        "label": "Singapore"
+      },
+      {
+        "id": "th",
+        "label": "Thailand"
+      },
+      {
+        "id": "tw",
+        "label": "Taiwan"
+      },
+      {
+        "id": "jp",
+        "label": "Japan"
+      }
+    ],
+    "icon": "network"
+  },
+  {
+    "id": "wake-on-lan",
+    "title": "Wake on LAN",
+    "desc": "Adds a \"wol\" command that wakes a computer.",
+    "where": "System > Terminal",
+    "script": "wake-on-lan.sh",
+    "app": "/etc/wake-on-lan/wake-on-lan.sh",
+    "open": "webterminal",
+    "confirm_off": "This also forgets the saved names. Continue?",
+    "icon": "terminal"
+  },
+  {
     "id": "system-theme",
     "title": "UI fixes",
     "desc": "Small fixes to how the admin panel looks.",
